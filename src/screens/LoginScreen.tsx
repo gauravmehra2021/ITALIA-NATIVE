@@ -81,7 +81,7 @@ export function LoginScreen() {
       setResetChallengeId(challenge.challengeId);
       forgotForm.reset();
       setNoticeType('success');
-      setNotice('Verification code sent. Use code: 123456 for demo accounts.');
+      setNotice(__DEV__ ? 'Verification code sent. Local demo code: 123456.' : `We sent a 6-digit code to ${values.email}. Check your inbox and spam folder.`);
       setMode('reset_password');
     } catch (cause) {
       setNoticeType('error');
@@ -198,9 +198,9 @@ export function LoginScreen() {
                 <FormField<ResetPasswordInput> label="6-DIGIT VERIFICATION CODE" name="code" control={resetForm.control} error={resetForm.formState.errors.code?.message} keyboardType="number-pad" placeholder="••••••" maxLength={6} />
                 <FormField<ResetPasswordInput> label="NEW PASSWORD" name="newPassword" control={resetForm.control} error={resetForm.formState.errors.newPassword?.message} placeholder="Enter new password (min 6 chars)" secureTextEntry />
                 <Button title="Save new password" onPress={() => { submitResetPassword(); }} loading={resetForm.formState.isSubmitting} />
-                <Pressable onPress={() => resetForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
+                {__DEV__ && (<Pressable onPress={() => resetForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
                   <Text style={styles.demoLink}>Quick Fill Demo Code (123456)</Text>
-                </Pressable>
+                </Pressable>)}
                 <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
                   <Text style={styles.backLink}>Back to sign in</Text>
                 </Pressable>
@@ -218,9 +218,9 @@ export function LoginScreen() {
                   <Text style={styles.secureText}>Your account is protected with secure verification.</Text>
                 </View>
                 <Button title="Verify & sign in" onPress={() => { submitOtp(); }} loading={otpForm.formState.isSubmitting} />
-                <Pressable onPress={() => otpForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
+                {__DEV__ && (<Pressable onPress={() => otpForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
                   <Text style={styles.demoLink}>Quick Fill Demo Code (123456)</Text>
-                </Pressable>
+                </Pressable>)}
                 <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
                   <Text style={styles.backLink}>Use a different email address</Text>
                 </Pressable>
