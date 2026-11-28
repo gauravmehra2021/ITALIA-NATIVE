@@ -131,6 +131,10 @@ const notificationSchema: z.ZodType<StudentNotification> = z.object({
   message: z.string(),
   createdAt: z.string().datetime({ offset: true }),
   read: z.boolean(),
+  kind: z.string().nullish(),
+  relatedEntityType: z.string().nullish(),
+  relatedEntityId: z.string().nullish(),
+  courseId: z.string().nullish(),
 });
 
 const tutorReplySchema: z.ZodType<TutorReply> = z.object({
@@ -179,6 +183,8 @@ export const responseContracts = {
   liveClasses: z.array(liveClassSchema),
   certificates: z.array(certificateSchema),
   notifications: z.array(notificationSchema),
+  notification: notificationSchema,
+  unreadCount: z.object({ unreadCount: z.number().int().nonnegative() }),
   tutorReply: tutorReplySchema,
   authChallenge: challengeSchema,
   authSession: authSessionSchema,

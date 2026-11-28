@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BookOpen, CheckCircle, ChevronDown, ChevronRight, FileText, Headphones, Play, Sparkles } from 'lucide-react-native';
+import { useRoute, type RouteProp } from '@react-navigation/native';
 import { studentService } from '../api/services';
 import type { CourseSummary, Lesson, MobileAssignment } from '../api/types';
+import type { TabParamList } from '../navigation/navigationTypes';
 import { useResource } from '../hooks/useResource';
 import { colors } from '../theme/colors';
 import { Button } from '../components/Button';
@@ -12,8 +14,18 @@ import { PageHeading } from '../components/PageHeading';
 import { Screen } from '../components/Screen';
 
 export function CoursesScreen() {
+  const route = useRoute<RouteProp<TabParamList, 'Courses'>>();
   const [catalogue, setCatalogue] = useState(false);
-  const [selectedCourse, setSelectedCourse] = useState<string | null>(null);
+  const [selectedCourse, setSelectedCourse] = useState<string | null>(route.params?.courseId ?? null);
+  const focusLessonId = route.params?.lessonId ?? null;
+
+  // Opened from a notification: show that course (openedAt changes on every tap, even for the same course).
+  useEffect(() => {
+    if (route.params?.courseId) {
+      setCatalogue(false);
+      setSelectedCourse(route.params.courseId);
+    }
+  }, [route.params?.courseId, route.params?.openedAt]);
   const load = useCallback(() => catalogue ? studentService.catalogue() : studentService.courses(), [catalogue]);
   const { data, error, isLoading, refresh } = useResource(load);
 
@@ -44,7 +56,7 @@ export function CoursesScreen() {
             <View key={course.id}>
               <CourseCard course={course} onPress={() => setSelectedCourse(selectedCourse === course.id ? null : course.id)} />
               {selectedCourse === course.id ? (
-                <CourseContentPanel course={course} catalogue={catalogue} onEnrolled={() => { refresh(); }} />
+                <CourseContentPanel course={course} catalogue={catalogue} onEnrolled={() => { refresh(); }} initialLessonId={focusLessonId} />
               ) : null}
             </View>
           ))}
@@ -58,7 +70,7 @@ export function CoursesScreen() {
   );
 }
 
-function CourseContentPanel({ course, catalogue, onEnrolled }: { course: CourseSummary; catalogue: boolean; onEnrolled: () => void }) {
+function CourseContentPanel({ course, catalogue, onEnrolled, initialLessonId }: { course: CourseSummary; catalogue: boolean; onEnrolled: () => void; initialLessonId?: string | null }) {
   const loadLessons = useCallback(() => studentService.lessons(course.id), [course.id]);
   const { data: lessons, error, isLoading, refresh } = useResource(loadLessons);
 
@@ -66,7 +78,7 @@ function CourseContentPanel({ course, catalogue, onEnrolled }: { course: CourseS
   const [loadingAssign, setLoadingAssign] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [enrollmentError, setEnrollmentError] = useState<string | null>(null);
-  const [expandedLessonId, setExpandedLessonId] = useState<string | null>(null);
+  const [expandedLessonId, setExpandedLessonId] = useState<string | null>(initialLessonId ?? null);
 
   // Assignment submission dialog state
   const [submittingAssignId, setSubmittingAssignId] = useState<string | null>(null);

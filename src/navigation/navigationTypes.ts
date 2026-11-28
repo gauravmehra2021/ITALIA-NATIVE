@@ -2,7 +2,8 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 
 export type TabParamList = {
   Dashboard: undefined;
-  Courses: undefined;
+  /** Opened from a notification: show this course (and lesson) expanded. */
+  Courses: { courseId?: string; lessonId?: string; openedAt?: number } | undefined;
   Quizzes: undefined;
   AITutor: undefined;
   Progress: undefined;

@@ -53,7 +53,13 @@ export const apiEndpoints = {
   liveClasses: `${root}/students/me/live-classes`,
   certificates: `${root}/students/me/certificates`,
   notifications: `${root}/students/me/notifications`,
+  notificationsPage: (page: number, pageSize: number) => `${root}/students/me/notifications?page=${page}&pageSize=${pageSize}`,
+  notificationsUnreadCount: `${root}/students/me/notifications/unread-count`,
+  notificationsReadAll: `${root}/students/me/notifications/read-all`,
   notificationRead: (notificationId: string) => `${root}/students/me/notifications/${encodeURIComponent(notificationId)}/read`,
+  notification: (notificationId: string) => `${root}/students/me/notifications/${encodeURIComponent(notificationId)}`,
+  /** SignalR hub for live notifications (same JWT as the API). */
+  notificationsHub: '/hubs/notifications',
   profile: `${root}/students/me`,
   language: `${root}/students/me/preferences/language`,
 } as const;

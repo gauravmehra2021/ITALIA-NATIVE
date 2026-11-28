@@ -133,6 +133,12 @@ export type StudentNotification = {
   message: string;
   createdAt: string;
   read: boolean;
+  /** Exact type (newer servers): class, test, announcement, security, system, payment, course, lesson, assignment, material. */
+  kind?: string | null;
+  /** What to open: Course, Lesson, Unit, Assignment, Material or Class. */
+  relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
+  courseId?: string | null;
 };
 
 export type TutorMessage = {

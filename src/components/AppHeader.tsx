@@ -5,6 +5,7 @@ import { ArrowLeft, Bell, ChevronDown, Languages, UserRound } from 'lucide-react
 import { useNavigation, useNavigationState } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { studentService } from '../api/services';
+import { useNotifications } from '../notifications/NotificationsContext';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/navigationTypes';
 import { BrandMark } from './BrandMark';
@@ -30,6 +31,7 @@ export function AppHeader() {
   const navigation = useNavigation<Navigation>();
   const insets = useSafeAreaInsets();
   const canGoBack = useNavigationState(state => state.index > 0);
+  const { unreadCount } = useNotifications();
   const [language, setLanguage] = React.useState('EN');
   const [error, setError] = React.useState<string | null>(null);
   const topInset = Math.max(
@@ -91,8 +93,15 @@ export function AppHeader() {
           <Pressable onPress={chooseLanguage} style={styles.languageButton} accessibilityRole="button" accessibilityLabel="Choose language">
             <Languages color={colors.navy} size={15} /><Text style={styles.language}>{language}</Text><ChevronDown color={colors.navy} size={13} />
           </Pressable>
-          <Pressable onPress={() => navigation.navigate('Notifications')} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Notifications">
-            <Bell color={colors.navy} size={20} /><View style={styles.dot} />
+          <Pressable
+            onPress={() => navigation.navigate('Notifications')}
+            style={styles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}>
+            <Bell color={colors.navy} size={20} />
+            {unreadCount > 0 ? (
+              <View style={styles.badge}><Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text></View>
+            ) : null}
           </Pressable>
           <Pressable onPress={() => navigation.navigate('Profile')} style={styles.avatar} accessibilityRole="button" accessibilityLabel="Open profile">
             <UserRound color={colors.blue} size={18} />
@@ -136,7 +145,21 @@ const styles = StyleSheet.create({
   languageButton: { flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 9, paddingVertical: 7, borderRadius: 12, backgroundColor: colors.canvas },
   language: { color: colors.navy, fontSize: 10, fontWeight: '900' },
   iconButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  dot: { position: 'absolute', width: 7, height: 7, borderRadius: 4, top: 5, right: 5, backgroundColor: colors.gold, borderWidth: 1, borderColor: colors.white },
+  badge: {
+    position: 'absolute',
+    top: 0,
+    right: -2,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: colors.red,
+    borderWidth: 1.5,
+    borderColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: colors.white, fontSize: 9, fontWeight: '900' },
   avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.paleBlue, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#D6E4FA' },
   noticeWrap: { paddingHorizontal: 16, paddingBottom: 8 },
 });
