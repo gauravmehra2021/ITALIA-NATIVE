@@ -69,6 +69,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         if (!n.read) setUnreadCount(c => c + 1);
       },
       onUnreadCount: setUnreadCount,
+      onRemoved: (ids, count) => {
+        setItems(list => list.filter(n => !ids.includes(n.id)));
+        setUnreadCount(count);
+      },
       onConnected: () => { refresh(); },
       onStatus: setStatus,
     });
