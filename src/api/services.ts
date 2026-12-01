@@ -43,11 +43,11 @@ export const authService = {
     });
     return parseApiResponse(response, responseContracts.authChallenge);
   },
-  async register(firstName: string, lastName: string, email: string, password: string): Promise<AuthChallenge> {
+  async register(firstName: string, lastName: string, email: string, password: string, phoneNumber: string): Promise<AuthChallenge> {
     const response = await apiRequest<unknown>(apiEndpoints.auth.register, {
       method: 'POST',
       authenticated: false,
-      body: { firstName, lastName, email, password, preferredLanguage: 'en' },
+      body: { firstName, lastName, email, password, preferredLanguage: 'en', phoneNumber },
     });
     return parseApiResponse(response, responseContracts.authChallenge);
   },

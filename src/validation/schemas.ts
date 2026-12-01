@@ -24,6 +24,10 @@ export const registerSchema = z.object({
   firstName: z.string().trim().min(1, 'Enter your first name.').max(80),
   lastName: z.string().trim().min(1, 'Enter your last name.').max(80),
   email: emailSchema,
+  countryCode: z.string().trim().regex(/^\+\d{1,4}$/, 'Choose the country code, e.g. +39.'),
+  phone: z.string().trim()
+    .min(1, 'Enter your mobile number (WhatsApp).')
+    .refine(v => /^[\d\s\-()]+$/.test(v) && v.replace(/\D/g, '').length >= 5 && v.replace(/\D/g, '').length <= 14, 'Enter a valid mobile number.'),
   password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
 });
 

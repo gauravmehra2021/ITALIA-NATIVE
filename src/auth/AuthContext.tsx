@@ -11,7 +11,7 @@ type AuthContextValue = {
   student: Student | null;
   challengeId: string | null;
   beginLogin: (email: string, password: string) => Promise<void>;
-  beginRegister: (firstName: string, lastName: string, email: string, password: string) => Promise<void>;
+  beginRegister: (firstName: string, lastName: string, email: string, password: string, phoneNumber: string) => Promise<void>;
   verifyOtp: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -78,9 +78,9 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     setChallengeId(challenge.challengeId);
   }, []);
 
-  const beginRegister = useCallback(async (firstName: string, lastName: string, email: string, password: string) => {
+  const beginRegister = useCallback(async (firstName: string, lastName: string, email: string, password: string, phoneNumber: string) => {
     setChallengeId(null);
-    const challenge = await authService.register(firstName, lastName, email, password);
+    const challenge = await authService.register(firstName, lastName, email, password, phoneNumber);
     setChallengeId(challenge.challengeId);
   }, []);
 

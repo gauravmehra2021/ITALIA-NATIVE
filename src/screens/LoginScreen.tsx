@@ -35,7 +35,7 @@ export function LoginScreen() {
   const [resetChallengeId, setResetChallengeId] = useState<string | null>(null);
 
   const loginForm = useForm<LoginInput>({ resolver: zodResolver(loginSchema), defaultValues: { email: '', password: '' } });
-  const registerForm = useForm<RegisterInput>({ resolver: zodResolver(registerSchema), defaultValues: { firstName: '', lastName: '', email: '', password: '' } });
+  const registerForm = useForm<RegisterInput>({ resolver: zodResolver(registerSchema), defaultValues: { firstName: '', lastName: '', email: '', countryCode: '+39', phone: '', password: '' } });
   const forgotForm = useForm<ForgotPasswordInput>({ resolver: zodResolver(forgotPasswordSchema), defaultValues: { email: '' } });
   const resetForm = useForm<ResetPasswordInput>({ resolver: zodResolver(resetPasswordSchema), defaultValues: { code: '', newPassword: '' } });
   const otpForm = useForm<OtpInput>({ resolver: zodResolver(otpSchema), defaultValues: { code: '' } });
@@ -62,12 +62,13 @@ export function LoginScreen() {
     clearMessages();
     setEmail(values.email);
     try {
-      await beginRegister(values.firstName, values.lastName, values.email, values.password);
+      await beginRegister(values.firstName, values.lastName, values.email, values.password, `${values.countryCode.trim()} ${values.phone.trim()}`);
       registerForm.reset();
       setMode('otp');
     } catch (cause) {
       const fieldErrors = getServerFieldErrors(cause);
       if (fieldErrors.email) registerForm.setError('email', { type: 'server', message: fieldErrors.email });
+      if (fieldErrors.phoneNumber) registerForm.setError('phone', { type: 'server', message: fieldErrors.phoneNumber });
       setNoticeType('error');
       setNotice(getErrorMessage(cause));
     }
@@ -166,6 +167,27 @@ export function LoginScreen() {
                 <FormField<RegisterInput> label="FIRST NAME" name="firstName" control={registerForm.control} error={registerForm.formState.errors.firstName?.message} placeholder="e.g. Maria" />
                 <FormField<RegisterInput> label="LAST NAME" name="lastName" control={registerForm.control} error={registerForm.formState.errors.lastName?.message} placeholder="e.g. Rossi" />
                 <FormField<RegisterInput> label="EMAIL ADDRESS" name="email" control={registerForm.control} error={registerForm.formState.errors.email?.message} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com" />
+                <View style={styles.codeRow}>
+                  {['+39', '+91', '+92', '+880'].map(code => (
+                    <Pressable
+                      key={code}
+                      onPress={() => registerForm.setValue('countryCode', code, { shouldValidate: true })}
+                      style={[styles.codeChip, registerForm.watch('countryCode') === code && styles.codeChipActive]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Country code ${code}`}
+                    >
+                      <Text style={[styles.codeChipText, registerForm.watch('countryCode') === code && styles.codeChipTextActive]}>{code}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View style={styles.phoneRow}>
+                  <View style={styles.phoneCode}>
+                    <FormField<RegisterInput> label="CODE" name="countryCode" control={registerForm.control} error={registerForm.formState.errors.countryCode?.message} keyboardType="phone-pad" placeholder="+39" />
+                  </View>
+                  <View style={styles.phoneNumber}>
+                    <FormField<RegisterInput> label="MOBILE (WHATSAPP)" name="phone" control={registerForm.control} error={registerForm.formState.errors.phone?.message} keyboardType="phone-pad" placeholder="333 123 4567" />
+                  </View>
+                </View>
                 <FormField<RegisterInput> label="PASSWORD" name="password" control={registerForm.control} error={registerForm.formState.errors.password?.message} placeholder="Choose a password (min 6 chars)" secureTextEntry />
                 <Button title="Create account" onPress={() => { submitRegister(); }} loading={registerForm.formState.isSubmitting} />
                 <View style={styles.switchRow}>
@@ -287,6 +309,14 @@ const styles = StyleSheet.create({
   title: { color: colors.ink, fontSize: 22, fontWeight: '900' },
   subtitle: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 6, marginBottom: 13 },
   field: { marginTop: 11 },
+  codeRow: { flexDirection: 'row', gap: 6, marginTop: 12 },
+  codeChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
+  codeChipActive: { borderColor: colors.blue, backgroundColor: colors.paleBlue },
+  codeChipText: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  codeChipTextActive: { color: colors.blue },
+  phoneRow: { flexDirection: 'row', gap: 8 },
+  phoneCode: { width: 84 },
+  phoneNumber: { flex: 1 },
   label: { color: colors.ink, fontSize: 8, fontWeight: '900', letterSpacing: 0.7, marginBottom: 7 },
   input: { height: 46, borderColor: colors.line, borderWidth: 1, borderRadius: 11, paddingHorizontal: 12, color: colors.ink, fontSize: 12, backgroundColor: '#FBFCFE' },
   inputError: { borderColor: colors.red },
