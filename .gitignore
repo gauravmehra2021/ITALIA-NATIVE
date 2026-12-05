@@ -77,3 +77,7 @@ yarn-error.log
 # Release signing (keep a safe copy outside the repo)
 android/keystore.properties
 android/keystores/
+
+# Firebase server key (private): never commit
+*firebase-adminsdk*.json
+service-account*.json

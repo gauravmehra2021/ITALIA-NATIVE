@@ -89,7 +89,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     });
     realtime.start();
     void refresh();
-    // Closed-app push is not set up yet (needs Firebase); this is where its device token would be registered.
+    // Pop-ups while the app is closed (Firebase): asks permission once, then sends this phone's token to the API.
     getPushProvider().register().catch(() => null);
     return () => {
       void realtime.stop();

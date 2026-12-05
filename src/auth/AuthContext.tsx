@@ -4,6 +4,7 @@ import { ApiError } from '../api/http';
 import { clearSession, loadSession, onSessionExpired, saveSession, updateSession } from '../api/session';
 import { stopSpeaking } from '../lib/speech';
 import { clearContentTranslations } from '../i18n/content';
+import { getPushProvider } from '../notifications/push';
 import type { AuthResponse, User } from '../types';
 
 /**
@@ -110,6 +111,8 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
 
   const logout = useCallback(async () => {
     stopSpeaking();
+    // Stop pop-ups for this account on this phone (while still signed in, so the API accepts it).
+    await getPushProvider().unregister().catch(() => undefined);
     try {
       await authApi.logout(); // ends the app session only; the website stays signed in
     } catch {

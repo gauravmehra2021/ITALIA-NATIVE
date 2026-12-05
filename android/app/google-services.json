@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "521141798466",
+    "project_id": "ss-europa",
+    "storage_bucket": "ss-europa.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:521141798466:android:348049002c7601206d4fdb",
+        "android_client_info": {
+          "package_name": "com.sseuropa.student"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDTuF6KD714mRTZ9nAAMbCCo14M4a6jqjg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

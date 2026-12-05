@@ -99,4 +99,7 @@ export const notificationsApi = {
   markRead: (id: string) => post<NotificationBulkResult>(`/api/notifications/${encodeURIComponent(id)}/read`),
   markAllRead: () => post<NotificationBulkResult>('/api/notifications/read-all'),
   remove: (id: string) => del<NotificationBulkResult>(`/api/notifications/${encodeURIComponent(id)}`),
+  /** This phone's Firebase token: pop-ups while the app is closed. */
+  registerAppPush: (token: string) => post<object>('/api/notifications/app-push/register', { token }),
+  unregisterAppPush: (token: string) => post<object>('/api/notifications/app-push/unregister', { token }),
 };

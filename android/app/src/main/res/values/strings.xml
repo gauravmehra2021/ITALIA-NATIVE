@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">SS Europa</string>
+    <string name="notification_channel_name">Notifications</string>
+    <string name="notification_channel_description">Classes, courses and messages from SS Europa</string>
 </resources>

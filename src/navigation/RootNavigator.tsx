@@ -8,6 +8,8 @@ import { BarChart3, BookOpen, House, UserRound, Video, type LucideIcon } from 'l
 import { useAuth } from '../auth/AuthContext';
 import { AppHeader } from '../components/AppHeader';
 import { IncomingBanner } from '../components/IncomingBanner';
+import { getPushProvider, type PushMessage } from '../notifications/push';
+import { notificationsApi } from '../api/services';
 import { SplashScreen } from '../components/SplashScreen';
 import { useI18n } from '../i18n';
 import { openNotificationTarget } from '../notifications/navigation';
@@ -123,8 +125,23 @@ export function RootNavigator() {
     if (!openNotificationTarget(navigationRef as unknown as NavigationProp<RootStackParamList>, n)) navigationRef.navigate('Notifications');
   }, []);
 
+  // A tapped pop-up (app closed or in the background) opens its target once the app is ready.
+  const [pushOpened, setPushOpened] = useState<PushMessage | null>(null);
+  useEffect(() => getPushProvider().onOpened(setPushOpened), []);
+
   const loading = booting || !languageReady;
   const signedIn = !!user && !user.mustChangePassword;
+
+  useEffect(() => {
+    if (!pushOpened || !signedIn || !splashDone || !navigationRef.isReady()) return;
+    const d = pushOpened.data ?? {};
+    if (pushOpened.notificationId) notificationsApi.markRead(pushOpened.notificationId).catch(() => undefined);
+    openFromBanner({
+      id: pushOpened.notificationId ?? '', type: d.type ?? '', relatedEntityType: d.relatedEntityType || null,
+      relatedEntityId: d.relatedEntityId || null, courseId: d.courseId || null,
+    } as NotificationItem);
+    setPushOpened(null);
+  }, [pushOpened, signedIn, splashDone, openFromBanner]);
 
   let content: React.ReactNode;
   if (loading) content = <View style={styles.fill} />;

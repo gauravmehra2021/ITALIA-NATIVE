@@ -151,6 +151,7 @@ Subscription, and the AI Tutor while it is off on the web.
 | 9 Notifications | built | list/paging/read/delete + SignalR live + in-app banner |
 | 10 Android release | in progress | id `com.sseuropa.student`, name "SS Europa", upload keystore (git-ignored), version 1.0.0 (1) |
 | Unit tests | 11/11 pass | lesson rules (same as website) + API client refresh/sign-out |
+| 11 Push (Firebase) | built, tested on phone | app in background and fully closed: pop-up with title/text; one phone per student; token removed on sign-out; server sends only when `Fcm__ServiceAccountFile` is set. Android only. |
 | Real-phone QA (Samsung M31, 2026-12-05) | done | see "Fixes from real-phone testing" below |
 
 ### Fixes from real-phone testing (2026-12-05)
@@ -163,5 +164,5 @@ Subscription, and the AI Tutor while it is off on the web.
 ### Known limitations (to decide later)
 - Urdu: bullets in translated lesson lists stay on the left; English words inside Urdu screens are right-aligned (Android behaviour).
 - Role-play: no microphone in the app yet (needs a speech-recognition library); replies are tapped or typed.
-- Push when the app is closed needs Firebase (`google-services.json` from the client's Firebase project). Live notifications work while the app is open.
+- iPhone: not built yet (needs Apple Developer account, APNs key in Firebase, a Mac).
 - Screenshots of the PDF viewer are not blocked (the website cannot block them either); the watermark identifies the student.
