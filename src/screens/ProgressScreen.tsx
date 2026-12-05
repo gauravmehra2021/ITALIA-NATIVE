@@ -1,93 +1,125 @@
 import React, { useCallback } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { studentService } from '../api/services';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation, type NavigationProp } from '@react-navigation/native';
+import { ArrowRight, BookOpen, Flame, Star, Zap } from 'lucide-react-native';
+import { learnApi } from '../api/services';
 import { useResource } from '../hooks/useResource';
-import type { TabParamList } from '../navigation/navigationTypes';
-import { colors } from '../theme/colors';
-import { Button } from '../components/Button';
-import { ErrorState, LoadingState } from '../components/Feedback';
-import { PageHeading } from '../components/PageHeading';
-import { ProgressCard } from '../components/LearningCards';
 import { Screen } from '../components/Screen';
-import { SectionTitle } from '../components/SectionTitle';
+import { Button, Card, Empty, ErrorState, H1, H2, Loading, Muted, ProgressBar, ProgressRing, Stars } from '../components/ui';
+import { useI18n } from '../i18n';
+import { Tr } from '../i18n/content';
+import { mediaUrl } from '../lib/media';
+import { colors, font, radius } from '../theme/colors';
+import type { RootStackParamList } from '../navigation/navigationTypes';
 
+/** My progress — the website's Progress page: the same totals and per-course numbers from the same API. */
 export function ProgressScreen() {
-  const load = useCallback(() => studentService.progress(), []);
-  const { data, error, isLoading, refresh } = useResource(load);
-  const navigation = useNavigation<BottomTabNavigationProp<TabParamList>>();
+  const { t } = useI18n();
+  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const { data, error, loading, refreshing, reload, refresh, revalidate } = useResource(async () => {
+    const summary = await learnApi.me();
+    const outlines = await Promise.all(summary.myCourses.map(c => learnApi.course(c.course.id)));
+    return { summary, outlines };
+  });
 
-  if (isLoading) return <Screen><LoadingState label="Loading your progress..." /></Screen>;
-  if (error || !data) return <Screen><ErrorState message={error?.message ?? 'Progress is unavailable.'} onRetry={() => { refresh(); }} /></Screen>;
+  useFocusEffect(useCallback(() => {
+    void revalidate();
+  }, [revalidate]));
 
-  const goalMinutes = data.weeklyActivityMinutes.reduce((sum, value) => sum + value, 0);
-  const chartMax = Math.max(1, ...data.weeklyActivityMinutes);
+  if (loading && !data) return <Loading label={t('progress.loading')} />;
+  if (error && !data) return <ErrorState message={error ?? t('progress.loadError')} onRetry={reload} />;
+  if (!data) return null;
+  const { summary, outlines } = data;
 
   return (
-    <Screen>
-      <PageHeading title="Your progress" subtitle="Every step forward counts." />
-      <View style={styles.overview}>
-        <View><Text style={styles.eyebrow}>LEARNING THIS WEEK</Text><Text style={styles.overviewBig}>{Math.floor(goalMinutes / 60)}<Text style={styles.overviewSmall}> hrs {goalMinutes % 60} min</Text></Text><Text style={styles.goodNote}>A great week of learning</Text></View>
-        <View style={styles.circle}><Text style={styles.circleText}>{data.currentStreakDays} ✦</Text><Text style={styles.circleCaption}>day streak</Text></View>
+    <Screen refreshing={refreshing} onRefresh={refresh}>
+      <View style={styles.head}>
+        <H1>{t('progress.title')}</H1>
+        <Muted>{t('progress.subtitle')}</Muted>
       </View>
-      <View style={styles.analytics}>
-        <View style={styles.analyticsHead}><Text style={styles.cardTitle}>Study activity</Text><Text style={styles.caption}>Last 7 days</Text></View>
-        <View style={styles.chart}>
-          {data.weeklyActivityMinutes.map((value, index) => (
-            <View key={`day-${index}`} style={styles.chartColumn}>
-              <Text style={styles.chartValue}>{value}</Text><View style={[styles.chartBar, { height: Math.max(5, value / chartMax * 82) }, index === data.weeklyActivityMinutes.length - 1 ? styles.highlightBar : styles.normalBar]} /><Text style={styles.chartLabel}>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index % 7]}</Text>
+
+      <View style={styles.grid}>
+        <Stat icon={<Flame size={22} color={colors.orange500} />} bg={colors.orange100} value={summary.streakDays} label={t('progress.streak')} />
+        <Stat icon={<Zap size={22} color={colors.blue600} />} bg={colors.blue100} value={summary.totalXp} label={t('progress.xp')} />
+        <Stat icon={<Star size={22} color={colors.green600} />} bg={colors.green100} value={summary.starsEarned} label={t('progress.stars')} />
+        <Stat icon={<BookOpen size={22} color={colors.purple600} />} bg={colors.purple100} value={summary.wordsLearned} label={t('progress.words')} />
+      </View>
+
+      {outlines.length === 0 && (
+        <Card>
+          <Empty emoji="🌱" title={t('progress.empty')}>
+            <Button title={t('progress.choose')} onPress={() => navigation.navigate('Main', { screen: 'Courses' })} />
+          </Empty>
+        </Card>
+      )}
+
+      {outlines.map(o => (
+        <Card key={o.course.id} style={styles.course}>
+          <View style={styles.courseHead}>
+            <ProgressRing value={o.completionPercent} size={72} />
+            <View style={styles.flex}>
+              <H2>{o.course.title}</H2>
+              <Tr text={o.course.title} />
+              <Muted>{t('progress.summary', { done: o.completedLessons, total: o.totalLessons, stars: o.stars, max: o.maxStars, xp: o.xpEarned })}</Muted>
             </View>
-          ))}
-        </View>
-        <Text style={styles.legend}>Minutes of learning each day</Text>
-      </View>
-      <View style={styles.metrics}>
-        <ProgressCard label="QUIZ SCORES" value={`${data.averageQuizScorePercent}%`} note="average score" color={colors.green} />
-        <ProgressCard label="COMPLETED" value={String(data.completedLessonsThisMonth)} note="lessons this month" color={colors.blue} />
-        <ProgressCard label="BEST STREAK" value={`${data.bestStreakDays} days`} note="personal best" color={colors.gold} />
-      </View>
-      <SectionTitle title="Topics to practice" />
-      {data.weakTopics.map(topic => (
-        <View key={topic.id} style={styles.topic}>
-          <View style={styles.topicCopy}><Text style={styles.cardTitle}>{topic.name}</Text><Text style={styles.caption}>{topic.masteryPercent}% mastery</Text></View>
-          <Pressable onPress={() => navigation.navigate('Quizzes')}><Text style={styles.practice}>Practice</Text></Pressable>
-        </View>
-      ))}
-      <SectionTitle title="Recommended for you" />
-      {data.recommendations.map(item => (
-        <View key={item.id} style={styles.recommendation}><Text style={styles.recommendationTitle}>{item.title}</Text><Text style={styles.recommendationText}>{item.description}</Text><Button title="Find a lesson  →" compact onPress={() => navigation.navigate('Courses')} /></View>
+          </View>
+          <Button size="sm" tone="light" title={t('progress.open')} iconRight={<ArrowRight size={16} color={colors.ink} />}
+            onPress={() => navigation.navigate('Course', { courseId: o.course.id })} />
+          <View>
+            {o.units.map((u, i) => {
+              // Same count as the course page: a module video that is not recorded yet is not a lesson to do.
+              const countable = u.lessons.filter(l => !l.videoPending).length;
+              const pct = countable ? Math.round((u.completedLessons / countable) * 100) : 0;
+              const img = mediaUrl(u.imageUrl);
+              return (
+                <View key={u.id} style={[styles.unit, i > 0 && styles.unitLine]}>
+                  <View style={styles.unitTop}>
+                    {img ? <Image source={{ uri: img }} style={styles.unitImg} resizeMode="contain" /> : null}
+                    <View style={styles.flex}>
+                      <Text style={styles.unitTitle} numberOfLines={2}>{t('progress.unitRow', { n: u.order, title: u.title })}</Text>
+                      <Muted>{t('progress.lessons', { done: u.completedLessons, total: countable })}</Muted>
+                    </View>
+                    <Stars value={Math.round((u.stars / Math.max(1, countable * 3)) * 3)} size={14} />
+                  </View>
+                  <ProgressBar value={pct} />
+                </View>
+              );
+            })}
+          </View>
+        </Card>
       ))}
     </Screen>
   );
 }
 
+function Stat({ icon, bg, value, label }: { icon: React.ReactNode; bg: string; value: number; label: string }) {
+  return (
+    <View style={styles.stat} accessible accessibilityLabel={`${value} ${label}`}>
+      <View style={[styles.statIcon, { backgroundColor: bg }]}>{icon}</View>
+      <View style={styles.flex}>
+        <Text style={styles.statValue}>{value}</Text>
+        <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  overview: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: colors.navy, padding: 18, borderRadius: 18, marginBottom: 13 },
-  eyebrow: { color: '#BFD3F6', fontSize: 8, fontWeight: '800', letterSpacing: 0.6 },
-  overviewBig: { color: colors.white, fontSize: 28, fontWeight: '900', marginTop: 6 },
-  overviewSmall: { color: '#C5D3EA', fontSize: 12, fontWeight: '600' },
-  goodNote: { color: '#7EE0B0', fontSize: 9, marginTop: 4 },
-  circle: { width: 67, height: 67, borderRadius: 34, borderWidth: 3, borderColor: colors.gold, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
-  circleText: { color: colors.white, fontWeight: '900', fontSize: 13 },
-  circleCaption: { color: '#CBD8ED', fontSize: 7, marginTop: 2 },
-  analytics: { backgroundColor: colors.white, borderRadius: 16, padding: 15, borderWidth: 1, borderColor: colors.line, marginBottom: 12 },
-  analyticsHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { color: colors.ink, fontSize: 12, fontWeight: '800' },
-  caption: { color: colors.muted, fontSize: 9, lineHeight: 14 },
-  chart: { height: 130, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-around', paddingTop: 10 },
-  chartColumn: { alignItems: 'center', justifyContent: 'flex-end', height: 115, width: 30 },
-  chartValue: { color: colors.muted, fontSize: 7, marginBottom: 3 },
-  chartBar: { width: 17, borderRadius: 6 },
-  highlightBar: { backgroundColor: colors.blue },
-  normalBar: { backgroundColor: '#C9D9F5' },
-  chartLabel: { color: colors.muted, fontSize: 8, marginTop: 5 },
-  legend: { color: colors.muted, fontSize: 8, marginTop: 7 },
-  metrics: { flexDirection: 'row', gap: 8, marginBottom: 20 },
-  topic: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderRadius: 14, borderWidth: 1, borderColor: colors.line, padding: 13, marginBottom: 9 },
-  topicCopy: { flex: 1 },
-  practice: { color: colors.blue, fontWeight: '800', fontSize: 10 },
-  recommendation: { backgroundColor: colors.paleBlue, padding: 15, borderRadius: 16, marginBottom: 10 },
-  recommendationTitle: { color: colors.navy, fontSize: 13, fontWeight: '900' },
-  recommendationText: { color: '#526986', fontSize: 10, lineHeight: 16, marginTop: 5 },
+  flex: { flex: 1 },
+  head: { gap: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  stat: {
+    flexBasis: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14,
+    backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line,
+  },
+  statIcon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  statValue: { color: colors.ink, fontSize: font.xl, fontWeight: '800' },
+  statLabel: { color: colors.muted, fontSize: font.xs, fontWeight: '700' },
+  course: { gap: 12 },
+  courseHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  unit: { gap: 8, paddingVertical: 12 },
+  unitLine: { borderTopWidth: 1, borderTopColor: colors.line },
+  unitTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  unitImg: { width: 32, height: 32, borderRadius: 8 },
+  unitTitle: { color: colors.ink, fontSize: font.sm, fontWeight: '700' },
 });

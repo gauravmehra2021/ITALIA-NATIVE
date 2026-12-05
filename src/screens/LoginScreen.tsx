@@ -1,336 +1,250 @@
-import React, { useState } from 'react';
-import { Controller, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LockKeyhole } from 'lucide-react-native';
-import { ApiError, getErrorMessage } from '../api/errors';
 import { useAuth } from '../auth/AuthContext';
-import { authService } from '../api/services';
-import { colors } from '../theme/colors';
-import {
-  loginSchema,
-  otpSchema,
-  registerSchema,
-  forgotPasswordSchema,
-  resetPasswordSchema,
-  type LoginInput,
-  type OtpInput,
-  type RegisterInput,
-  type ForgotPasswordInput,
-  type ResetPasswordInput,
-} from '../validation/schemas';
+import { authApi } from '../api/services';
 import { BrandMark } from '../components/BrandMark';
-import { Button } from '../components/Button';
-import { InlineNotice } from '../components/Feedback';
+import { Button, Notice } from '../components/ui';
+import { Field, LanguageChips, PasswordField, PhoneField } from '../components/forms';
+import { useKeyboardScroll } from '../hooks/useKeyboardScroll';
+import { apiFromCode, useI18n } from '../i18n';
+import { rememberTemporaryPassword } from './ChangePasswordScreen';
+import { colors, font, radius, shadow } from '../theme/colors';
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'reset_password' | 'otp';
+type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'otp';
 
+const TITLE: Record<Mode, string> = { login: 'login.titleLogin', register: 'login.titleRegister', forgot: 'login.titleForgot', reset: 'login.titleReset', otp: 'login.titleOtp' };
+const SUBTITLE: Record<Mode, string> = { login: 'login.subLogin', register: 'login.subRegister', forgot: 'login.subForgot', reset: 'login.subReset', otp: 'login.subOtp' };
+
+/** Sign in / create account / reset password — the same flow as the website's login page. */
 export function LoginScreen() {
-  const { beginLogin, beginRegister, verifyOtp } = useAuth();
-  const [mode, setMode] = useState<AuthMode>('login');
-  const [notice, setNotice] = useState<string | null>(null);
-  const [noticeType, setNoticeType] = useState<'error' | 'success'>('error');
+  const { login, register, verifyOtp, sessionEnded } = useAuth();
+  const { t, lang } = useI18n();
+  const keyboardScroll = useKeyboardScroll();
+  const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
-  const [resetChallengeId, setResetChallengeId] = useState<string | null>(null);
+  const [password, setPassword] = useState('');
+  const passwordRef = useRef<TextInputInstance>(null);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(sessionEnded ? t('app.sessionEnded') : null);
 
-  const loginForm = useForm<LoginInput>({ resolver: zodResolver(loginSchema), defaultValues: { email: '', password: '' } });
-  const registerForm = useForm<RegisterInput>({ resolver: zodResolver(registerSchema), defaultValues: { firstName: '', lastName: '', email: '', countryCode: '+39', phone: '', password: '' } });
-  const forgotForm = useForm<ForgotPasswordInput>({ resolver: zodResolver(forgotPasswordSchema), defaultValues: { email: '' } });
-  const resetForm = useForm<ResetPasswordInput>({ resolver: zodResolver(resetPasswordSchema), defaultValues: { code: '', newPassword: '' } });
-  const otpForm = useForm<OtpInput>({ resolver: zodResolver(otpSchema), defaultValues: { code: '' } });
+  function go(next: Mode) {
+    setMode(next);
+    setError(null);
+    setInfo(null);
+  }
 
-  const clearMessages = () => setNotice(null);
-
-  const submitLogin = loginForm.handleSubmit(async values => {
-    clearMessages();
-    setEmail(values.email);
+  async function run(action: () => Promise<void>) {
+    if (busy) return; // no double submissions
+    setBusy(true);
+    setError(null);
     try {
-      await beginLogin(values.email, values.password);
-      loginForm.reset({ email: values.email, password: '' });
-      setMode('otp');
-    } catch (cause) {
-      const fieldErrors = getServerFieldErrors(cause);
-      if (fieldErrors.email) loginForm.setError('email', { type: 'server', message: fieldErrors.email });
-      if (fieldErrors.password) loginForm.setError('password', { type: 'server', message: fieldErrors.password });
-      setNoticeType('error');
-      setNotice(getErrorMessage(cause));
+      await action();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('login.error'));
+    } finally {
+      setBusy(false);
     }
+  }
+
+  const emailOk = /\S+@\S+\.\S+/.test(email.trim());
+
+  const onLogin = () => run(async () => {
+    const res = await login(email, password);
+    if (res.kind === 'otp') {
+      setPendingUserId(res.pendingUserId);
+      go('otp');
+      setInfo(t('login.otpSent'));
+      return;
+    }
+    // A temporary password from the team: remembered in memory so the next screen doesn't ask again.
+    if (res.mustChangePassword) rememberTemporaryPassword(password);
   });
 
-  const submitRegister = registerForm.handleSubmit(async values => {
-    clearMessages();
-    setEmail(values.email);
-    try {
-      await beginRegister(values.firstName, values.lastName, values.email, values.password, `${values.countryCode.trim()} ${values.phone.trim()}`);
-      registerForm.reset();
-      setMode('otp');
-    } catch (cause) {
-      const fieldErrors = getServerFieldErrors(cause);
-      if (fieldErrors.email) registerForm.setError('email', { type: 'server', message: fieldErrors.email });
-      if (fieldErrors.phoneNumber) registerForm.setError('phone', { type: 'server', message: fieldErrors.phoneNumber });
-      setNoticeType('error');
-      setNotice(getErrorMessage(cause));
-    }
+  const onRegister = () => run(async () => {
+    await register({ email, password, firstName: firstName.trim(), lastName: lastName.trim(), preferredLanguage: apiFromCode(lang), phoneNumber: phone });
   });
 
-  const submitForgot = forgotForm.handleSubmit(async values => {
-    clearMessages();
-    setEmail(values.email);
-    try {
-      const challenge = await authService.forgotPassword(values.email);
-      setResetChallengeId(challenge.challengeId);
-      forgotForm.reset();
-      setNoticeType('success');
-      setNotice(__DEV__ ? 'Verification code sent. Local demo code: 123456.' : `We sent a 6-digit code to ${values.email}. Check your inbox and spam folder.`);
-      setMode('reset_password');
-    } catch (cause) {
-      setNoticeType('error');
-      setNotice(getErrorMessage(cause));
-    }
+  const onForgot = () => run(async () => {
+    const res = await authApi.forgotPassword(email);
+    setChallengeId(res.challengeId);
+    go('reset');
+    setInfo(t('login.resetSent'));
   });
 
-  const submitResetPassword = resetForm.handleSubmit(async values => {
-    if (!resetChallengeId) return;
-    clearMessages();
-    try {
-      await authService.resetPassword(resetChallengeId, values.code, values.newPassword);
-      resetForm.reset();
-      setNoticeType('success');
-      setNotice('Password reset successfully! You can now sign in with your new password.');
-      setMode('login');
-      loginForm.setValue('email', email);
-      loginForm.setValue('password', values.newPassword);
-    } catch (cause) {
-      setNoticeType('error');
-      setNotice(getErrorMessage(cause));
-    }
+  const onReset = () => run(async () => {
+    if (!challengeId) return;
+    await authApi.resetPassword({ challengeId, code: code.trim(), newPassword: password });
+    go('login');
+    setCode('');
+    setPassword('');
+    setInfo(t('login.pwChanged'));
   });
 
-  const submitOtp = otpForm.handleSubmit(async values => {
-    clearMessages();
-    try {
-      await verifyOtp(values.code);
-    } catch (cause) {
-      const fieldErrors = getServerFieldErrors(cause);
-      if (fieldErrors.code) otpForm.setError('code', { type: 'server', message: fieldErrors.code });
-      setNoticeType('error');
-      setNotice(getErrorMessage(cause));
-    }
+  const onOtp = () => run(async () => {
+    if (!pendingUserId) return;
+    await verifyOtp(pendingUserId, code.trim());
   });
+
+  const codeField = (
+    <Field
+      label={t('login.code')}
+      value={code}
+      onChangeText={v => setCode(v.replace(/\D/g, '').slice(0, 6))}
+      keyboardType="number-pad"
+      autoComplete="one-time-code"
+      textContentType="oneTimeCode"
+      maxLength={6}
+      style={styles.code}
+    />
+  );
+  const emailField = (
+    <Field
+      label={t('login.email')}
+      value={email}
+      onChangeText={setEmail}
+      keyboardType="email-address"
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoComplete="email"
+      textContentType="emailAddress"
+      placeholder="you@example.com"
+      // Sign in: Next jumps to the password. Forgot password: Go sends the code.
+      returnKeyType={mode === 'login' ? 'next' : mode === 'forgot' ? 'go' : 'next'}
+      submitBehavior={mode === 'login' ? 'submit' : undefined}
+      onSubmitEditing={() => (mode === 'login' ? passwordRef.current?.focus() : mode === 'forgot' && emailOk ? void onForgot() : undefined)}
+    />
+  );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'right', 'bottom', 'left']}>
-      <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={styles.brand}>
-            <BrandMark size={92} medallion goldRim />
-            <Text style={styles.brandName}>sseuropa</Text>
-            <Text style={styles.brandTagline}>LEARN · GROW · SUCCEED</Text>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <ScrollView {...keyboardScroll} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.hero}>
+            <BrandMark size={72} medallion goldRim />
+            <Text style={styles.brand}>SS Europa</Text>
+            <Text style={styles.heroText}>{t('login.heroTitle')}</Text>
           </View>
 
           <View style={styles.card}>
-            {mode === 'login' && (
-              <>
-                <Text style={styles.title}>Welcome back</Text>
-                <Text style={styles.subtitle}>Sign in to continue your learning journey.</Text>
-                {notice ? <InlineNotice message={notice} tone={noticeType} onDismiss={clearMessages} /> : null}
-                <FormField<LoginInput> label="EMAIL ADDRESS" name="email" control={loginForm.control} error={loginForm.formState.errors.email?.message} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com" />
-                <FormField<LoginInput> label="PASSWORD" name="password" control={loginForm.control} error={loginForm.formState.errors.password?.message} placeholder="Enter your password" secureTextEntry />
-                <Pressable onPress={() => { setMode('forgot'); clearMessages(); }} style={styles.forgotLinkContainer}>
-                  <Text style={styles.forgotLink}>Forgot password?</Text>
-                </Pressable>
-                <Button title="Continue securely" onPress={() => { submitLogin(); }} loading={loginForm.formState.isSubmitting} />
-                <Pressable
-                  onPress={() => {
-                    loginForm.setValue('email', 'student@sseuropa.demo');
-                    loginForm.setValue('password', 'Demo@12345');
-                  }}
-                  style={styles.demoLinkContainer}
-                >
-                  <Text style={styles.demoLink}>Fill Demo Student Credentials (student@sseuropa.demo)</Text>
-                </Pressable>
-                <View style={styles.switchRow}>
-                  <Text style={styles.switchText}>Don't have an account?</Text>
-                  <Pressable onPress={() => { setMode('register'); clearMessages(); }}>
-                    <Text style={styles.switchLink}>Sign up</Text>
+            {(mode === 'login' || mode === 'register') && (
+              <View style={styles.tabs} accessibilityRole="tablist">
+                {(['login', 'register'] as const).map(m => (
+                  <Pressable key={m} onPress={() => go(m)} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}
+                    style={[styles.tab, mode === m && styles.tabOn]}>
+                    <Text style={[styles.tabText, mode === m && styles.tabTextOn]}>{m === 'login' ? t('login.signIn') : t('login.createAccount')}</Text>
                   </Pressable>
-                </View>
-              </>
+                ))}
+              </View>
+            )}
+
+            <View style={styles.head}>
+              <Text style={styles.title} accessibilityRole="header">{t(TITLE[mode])}</Text>
+              <Text style={styles.sub}>{t(SUBTITLE[mode])}</Text>
+            </View>
+
+            {error ? <Notice tone="error" message={error} /> : null}
+            {info ? <Notice tone="success" message={info} /> : null}
+
+            {mode === 'login' && (
+              <View style={styles.form}>
+                {emailField}
+                <PasswordField ref={passwordRef} label={t('login.password')} value={password} onChangeText={setPassword} autoComplete="password" textContentType="password"
+                  placeholder={t('login.yourPassword')} onSubmitEditing={onLogin} returnKeyType="go" />
+                <Pressable onPress={() => go('forgot')} hitSlop={8} accessibilityRole="button" style={styles.linkWrap}>
+                  <Text style={styles.link}>{t('login.forgot')}</Text>
+                </Pressable>
+                <Button title={busy ? t('login.signingIn') : t('login.signIn')} size="lg" loading={busy} disabled={!emailOk || !password} onPress={onLogin} />
+              </View>
             )}
 
             {mode === 'register' && (
-              <>
-                <Text style={styles.title}>Create account</Text>
-                <Text style={styles.subtitle}>Join SS Europa and start learning today.</Text>
-                {notice ? <InlineNotice message={notice} tone={noticeType} onDismiss={clearMessages} /> : null}
-                <FormField<RegisterInput> label="FIRST NAME" name="firstName" control={registerForm.control} error={registerForm.formState.errors.firstName?.message} placeholder="e.g. Maria" />
-                <FormField<RegisterInput> label="LAST NAME" name="lastName" control={registerForm.control} error={registerForm.formState.errors.lastName?.message} placeholder="e.g. Rossi" />
-                <FormField<RegisterInput> label="EMAIL ADDRESS" name="email" control={registerForm.control} error={registerForm.formState.errors.email?.message} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com" />
-                <View style={styles.codeRow}>
-                  {['+39', '+91', '+92', '+880'].map(code => (
-                    <Pressable
-                      key={code}
-                      onPress={() => registerForm.setValue('countryCode', code, { shouldValidate: true })}
-                      style={[styles.codeChip, registerForm.watch('countryCode') === code && styles.codeChipActive]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Country code ${code}`}
-                    >
-                      <Text style={[styles.codeChipText, registerForm.watch('countryCode') === code && styles.codeChipTextActive]}>{code}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-                <View style={styles.phoneRow}>
-                  <View style={styles.phoneCode}>
-                    <FormField<RegisterInput> label="CODE" name="countryCode" control={registerForm.control} error={registerForm.formState.errors.countryCode?.message} keyboardType="phone-pad" placeholder="+39" />
+              <View style={styles.form}>
+                <View style={styles.row}>
+                  <View style={styles.flex}>
+                    <Field label={t('login.firstName')} value={firstName} onChangeText={setFirstName} autoComplete="name-given" textContentType="givenName" />
                   </View>
-                  <View style={styles.phoneNumber}>
-                    <FormField<RegisterInput> label="MOBILE (WHATSAPP)" name="phone" control={registerForm.control} error={registerForm.formState.errors.phone?.message} keyboardType="phone-pad" placeholder="333 123 4567" />
+                  <View style={styles.flex}>
+                    <Field label={t('login.surname')} value={lastName} onChangeText={setLastName} autoComplete="name-family" textContentType="familyName" />
                   </View>
                 </View>
-                <FormField<RegisterInput> label="PASSWORD" name="password" control={registerForm.control} error={registerForm.formState.errors.password?.message} placeholder="Choose a password (min 6 chars)" secureTextEntry />
-                <Button title="Create account" onPress={() => { submitRegister(); }} loading={registerForm.formState.isSubmitting} />
-                <View style={styles.switchRow}>
-                  <Text style={styles.switchText}>Already have an account?</Text>
-                  <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
-                    <Text style={styles.switchLink}>Sign in</Text>
-                  </Pressable>
-                </View>
-              </>
+                {emailField}
+                <PhoneField label={t('login.phone')} hint={t('login.phoneHint')} value={phone} onChange={setPhone} />
+                <PasswordField label={t('login.password')} value={password} onChangeText={setPassword} autoComplete="password-new"
+                  textContentType="newPassword" placeholder={t('login.minChars')} />
+                <Button title={busy ? t('login.creating') : t('login.createAccount')} tone="success" size="lg" loading={busy}
+                  disabled={!firstName.trim() || !lastName.trim() || !emailOk || !phone || password.length < 8} onPress={onRegister} />
+                <Text style={styles.note}>{t('login.sameAccount')}</Text>
+              </View>
             )}
 
             {mode === 'forgot' && (
-              <>
-                <Text style={styles.title}>Forgot password</Text>
-                <Text style={styles.subtitle}>Enter your email to receive a password reset code.</Text>
-                {notice ? <InlineNotice message={notice} tone={noticeType} onDismiss={clearMessages} /> : null}
-                <FormField<ForgotPasswordInput> label="ACCOUNT EMAIL" name="email" control={forgotForm.control} error={forgotForm.formState.errors.email?.message} autoCapitalize="none" keyboardType="email-address" placeholder="you@example.com" />
-                <Button title="Send verification code" onPress={() => { submitForgot(); }} loading={forgotForm.formState.isSubmitting} />
-                <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
-                  <Text style={styles.backLink}>Back to sign in</Text>
-                </Pressable>
-              </>
+              <View style={styles.form}>
+                {emailField}
+                <Button title={busy ? t('login.sending') : t('login.sendCode')} size="lg" loading={busy} disabled={!emailOk} onPress={onForgot} />
+                <Button title={t('login.back')} tone="ghost" onPress={() => go('login')} />
+              </View>
             )}
 
-            {mode === 'reset_password' && (
-              <>
-                <Text style={styles.title}>Set new password</Text>
-                <Text style={styles.subtitle}>Enter the 6-digit code sent to {email} and your new password.</Text>
-                {notice ? <InlineNotice message={notice} tone={noticeType} onDismiss={clearMessages} /> : null}
-                <FormField<ResetPasswordInput> label="6-DIGIT VERIFICATION CODE" name="code" control={resetForm.control} error={resetForm.formState.errors.code?.message} keyboardType="number-pad" placeholder="••••••" maxLength={6} />
-                <FormField<ResetPasswordInput> label="NEW PASSWORD" name="newPassword" control={resetForm.control} error={resetForm.formState.errors.newPassword?.message} placeholder="Enter new password (min 6 chars)" secureTextEntry />
-                <Button title="Save new password" onPress={() => { submitResetPassword(); }} loading={resetForm.formState.isSubmitting} />
-                {__DEV__ && (<Pressable onPress={() => resetForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
-                  <Text style={styles.demoLink}>Quick Fill Demo Code (123456)</Text>
-                </Pressable>)}
-                <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
-                  <Text style={styles.backLink}>Back to sign in</Text>
-                </Pressable>
-              </>
+            {mode === 'reset' && (
+              <View style={styles.form}>
+                {codeField}
+                <PasswordField label={t('login.newPassword')} value={password} onChangeText={setPassword} autoComplete="password-new"
+                  textContentType="newPassword" placeholder={t('login.minChars')} />
+                <Button title={busy ? t('login.savingPw') : t('login.changePassword')} size="lg" loading={busy}
+                  disabled={code.length !== 6 || password.length < 8} onPress={onReset} />
+                <Button title={t('login.back')} tone="ghost" onPress={() => go('login')} />
+              </View>
             )}
 
             {mode === 'otp' && (
-              <>
-                <Text style={styles.title}>Verify it’s you</Text>
-                <Text style={styles.subtitle}>Enter the 6-digit code sent to {email}.</Text>
-                {notice ? <InlineNotice message={notice} tone={noticeType} onDismiss={clearMessages} /> : null}
-                <FormField<OtpInput> label="6-DIGIT VERIFICATION CODE" name="code" control={otpForm.control} error={otpForm.formState.errors.code?.message} keyboardType="number-pad" placeholder="••••••" maxLength={6} />
-                <View style={styles.secureHint}>
-                  <LockKeyhole color={colors.green} size={15} />
-                  <Text style={styles.secureText}>Your account is protected with secure verification.</Text>
-                </View>
-                <Button title="Verify & sign in" onPress={() => { submitOtp(); }} loading={otpForm.formState.isSubmitting} />
-                {__DEV__ && (<Pressable onPress={() => otpForm.setValue('code', '123456')} style={styles.demoLinkContainer}>
-                  <Text style={styles.demoLink}>Quick Fill Demo Code (123456)</Text>
-                </Pressable>)}
-                <Pressable onPress={() => { setMode('login'); clearMessages(); }}>
-                  <Text style={styles.backLink}>Use a different email address</Text>
-                </Pressable>
-              </>
+              <View style={styles.form}>
+                {codeField}
+                <Button title={busy ? t('login.checking') : t('login.verify')} size="lg" loading={busy} disabled={code.length !== 6} onPress={onOtp} />
+                <Button title={t('login.back')} tone="ghost" onPress={() => go('login')} />
+              </View>
             )}
           </View>
 
-          <Text style={styles.privacy}>Your learning data stays private and secure.</Text>
+          <View style={styles.lang}>
+            <LanguageChips compact />
+          </View>
+          <Text style={styles.foot}>© SS Europa — Sostegno e Soluzioni per l'Europa</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-function FormField<T extends FieldValues>({
-  label,
-  name,
-  control,
-  error,
-  ...inputProps
-}: {
-  label: string;
-  name: Path<T>;
-  control: Control<T>;
-  error?: string;
-} & Omit<React.ComponentProps<typeof TextInput>, 'value' | 'onChangeText'>) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <Controller
-        control={control}
-        name={name}
-        render={({ field: { onChange, onBlur, value } }) => (
-          <TextInput
-            {...inputProps}
-            value={String(value ?? '')}
-            onChangeText={onChange}
-            onBlur={onBlur}
-            placeholderTextColor={colors.muted}
-            autoCorrect={false}
-            style={[styles.input, error && styles.inputError, (String(name) === 'code') && styles.otpInput]}
-            accessibilityLabel={label}
-          />
-        )}
-      />
-      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function getServerFieldErrors(cause: unknown): Record<string, string> {
-  if (!(cause instanceof ApiError) || !cause.fieldErrors) return {};
-  return Object.fromEntries(Object.entries(cause.fieldErrors).map(([field, messages]) => [field, messages[0] ?? '']));
-}
-
 const styles = StyleSheet.create({
-  keyboard: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', padding: 20, backgroundColor: colors.canvas },
-  safe: { flex: 1, backgroundColor: colors.canvas },
-  brand: { alignItems: 'center', marginBottom: 24 },
-  brandName: { color: colors.navy, fontSize: 22, fontWeight: '900', marginTop: 12 },
-  brandTagline: { color: colors.muted, fontSize: 8, fontWeight: '800', letterSpacing: 1, marginTop: 3 },
-  card: { backgroundColor: colors.white, borderRadius: 20, borderWidth: 1, borderColor: colors.line, padding: 19 },
-  title: { color: colors.ink, fontSize: 22, fontWeight: '900' },
-  subtitle: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 6, marginBottom: 13 },
-  field: { marginTop: 11 },
-  codeRow: { flexDirection: 'row', gap: 6, marginTop: 12 },
-  codeChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
-  codeChipActive: { borderColor: colors.blue, backgroundColor: colors.paleBlue },
-  codeChipText: { color: colors.muted, fontSize: 11, fontWeight: '700' },
-  codeChipTextActive: { color: colors.blue },
-  phoneRow: { flexDirection: 'row', gap: 8 },
-  phoneCode: { width: 84 },
-  phoneNumber: { flex: 1 },
-  label: { color: colors.ink, fontSize: 8, fontWeight: '900', letterSpacing: 0.7, marginBottom: 7 },
-  input: { height: 46, borderColor: colors.line, borderWidth: 1, borderRadius: 11, paddingHorizontal: 12, color: colors.ink, fontSize: 12, backgroundColor: '#FBFCFE' },
-  inputError: { borderColor: colors.red },
-  otpInput: { fontSize: 21, letterSpacing: 7, textAlign: 'center' },
-  fieldError: { color: colors.red, fontSize: 9, marginTop: 4 },
-  forgotLinkContainer: { alignSelf: 'flex-end', marginTop: 6, marginBottom: 10 },
-  forgotLink: { color: colors.blue, fontSize: 10, fontWeight: '700' },
-  secureHint: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10 },
-  secureText: { color: colors.green, fontSize: 9 },
-  demoLinkContainer: { marginTop: 12, alignItems: 'center' },
-  demoLink: { color: colors.blue, textAlign: 'center', fontSize: 10, fontWeight: '700' },
-  backLink: { color: colors.blue, textAlign: 'center', fontSize: 10, fontWeight: '800', marginTop: 15 },
-  switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 16 },
-  switchText: { color: colors.muted, fontSize: 10 },
-  switchLink: { color: colors.blue, fontSize: 10, fontWeight: '800' },
-  privacy: { color: colors.muted, fontSize: 9, textAlign: 'center', marginTop: 18 },
+  safe: { flex: 1, backgroundColor: colors.blue900 },
+  flex: { flex: 1 },
+  scroll: { flexGrow: 1, padding: 18, gap: 18, justifyContent: 'center' },
+  hero: { alignItems: 'center', gap: 8, paddingTop: 12 },
+  brand: { color: colors.white, fontSize: font.xxl, fontWeight: '800', letterSpacing: -0.3 },
+  heroText: { color: 'rgba(255,255,255,0.82)', fontSize: font.md, textAlign: 'center', lineHeight: 22, maxWidth: 320 },
+  card: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 20, gap: 14, ...shadow.raised },
+  tabs: { flexDirection: 'row', backgroundColor: '#eef2f8', borderRadius: radius.sm + 2, padding: 4 },
+  tab: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+  tabOn: { backgroundColor: colors.white, ...shadow.card },
+  tabText: { fontWeight: '700', color: colors.muted, fontSize: font.sm },
+  tabTextOn: { color: colors.blue700 },
+  head: { gap: 4 },
+  title: { color: colors.ink, fontSize: font.xl, fontWeight: '800' },
+  sub: { color: colors.muted, fontSize: font.sm, lineHeight: 20 },
+  form: { gap: 14 },
+  row: { flexDirection: 'row', gap: 10 },
+  linkWrap: { alignSelf: 'flex-end' },
+  link: { color: colors.blue600, fontWeight: '700', fontSize: font.sm },
+  note: { color: colors.muted, fontSize: font.xs, textAlign: 'center', lineHeight: 18 },
+  code: { fontSize: 24, letterSpacing: 8, textAlign: 'center', fontWeight: '800' },
+  lang: { backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: radius.md, padding: 12 },
+  foot: { color: 'rgba(255,255,255,0.55)', fontSize: font.xs, textAlign: 'center' },
 });

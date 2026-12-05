@@ -1,228 +1,102 @@
-import { apiEndpoints, isApiConfigured } from '../config/api';
-import { apiRequest } from './httpClient';
-import { parseApiResponse, responseContracts } from './contracts';
-import {
-  demoCertificates,
-  demoCatalogue,
-  demoClasses,
-  demoCourses,
-  demoDashboard,
-  demoLessons,
-  demoNotifications,
-  demoProgress,
-  demoQuizzes,
-} from './demoData';
+import { del, get, post, put, request } from './http';
+import { getDeviceId, getDeviceName } from './device';
 import type {
-  Certificate,
-  CourseSummary,
-  DashboardSummary,
+  Announcement,
+  AuthResponse,
+  CourseCard,
+  CourseOutline,
+  LearnerSummary,
   Lesson,
-  LiveClass,
-  MobileAssignment,
-  ProgressSummary,
-  QuizAnswerResult,
-  QuizSession,
-  QuizSummary,
-  Student,
-  StudentNotification,
-  TutorReply,
-} from './types';
+  LessonResult,
+  NotificationBulkResult,
+  NotificationItem,
+  PagedResult,
+  User,
+} from '../types';
 
-export type AuthChallenge = { challengeId: string; expiresAt: string };
-export type AuthSession = { accessToken: string; refreshToken: string; student: Student };
+/**
+ * Every call the app makes. These are the student website's own endpoints (ITALIA-STUDENT/src/services/api.ts),
+ * so both apps share one account, one set of courses and one progress record.
+ */
 
-const demoEnrollments = new Set<string>();
-const demoReadNotifications = new Set<string>();
-
-export const authService = {
-  async beginLogin(email: string, password: string): Promise<AuthChallenge> {
-    const response = await apiRequest<unknown>(apiEndpoints.auth.login, {
+export const authApi = {
+  async login(email: string, password: string) {
+    return request<AuthResponse>('/api/auth/login', {
       method: 'POST',
-      authenticated: false,
-      body: { email, password },
-    });
-    return parseApiResponse(response, responseContracts.authChallenge);
-  },
-  async register(firstName: string, lastName: string, email: string, password: string, phoneNumber: string): Promise<AuthChallenge> {
-    const response = await apiRequest<unknown>(apiEndpoints.auth.register, {
-      method: 'POST',
-      authenticated: false,
-      body: { firstName, lastName, email, password, preferredLanguage: 'en', phoneNumber },
-    });
-    return parseApiResponse(response, responseContracts.authChallenge);
-  },
-  async forgotPassword(email: string): Promise<AuthChallenge> {
-    const response = await apiRequest<unknown>(apiEndpoints.auth.forgotPassword, {
-      method: 'POST',
-      authenticated: false,
-      body: { email },
-    });
-    return parseApiResponse(response, responseContracts.authChallenge);
-  },
-  async resetPassword(challengeId: string, code: string, newPassword: string): Promise<void> {
-    await apiRequest<void>(apiEndpoints.auth.resetPassword, {
-      method: 'POST',
-      authenticated: false,
-      body: { challengeId, code, newPassword },
+      auth: false,
+      body: { email: email.trim(), password, deviceId: await getDeviceId(), deviceName: getDeviceName() },
     });
   },
-  async verifyOtp(challengeId: string, code: string): Promise<AuthSession> {
-    const response = await apiRequest<unknown>(apiEndpoints.auth.verifyOtp, {
+  register: (payload: { email: string; password: string; firstName: string; lastName: string; preferredLanguage: string; phoneNumber: string }) =>
+    request<User>('/api/auth/register', { method: 'POST', auth: false, body: { ...payload, email: payload.email.trim() } }),
+  async verifyOtp(userId: string, code: string) {
+    return request<AuthResponse>('/api/auth/verify-otp', {
       method: 'POST',
-      authenticated: false,
-      body: { challengeId, code },
+      auth: false,
+      body: { userId, code, deviceId: await getDeviceId(), deviceName: getDeviceName() },
     });
-    return parseApiResponse(response, responseContracts.authSession);
   },
-  async logout(): Promise<void> {
-    return apiRequest<void>(apiEndpoints.auth.logout, { method: 'POST' });
-  },
+  forgotPassword: (email: string) =>
+    request<{ challengeId: string; expiresAt: string }>('/api/auth/forgot-password', { method: 'POST', auth: false, body: { email: email.trim() } }),
+  resetPassword: (payload: { challengeId: string; code: string; newPassword: string }) =>
+    request<unknown>('/api/auth/reset-password', { method: 'POST', auth: false, body: payload }),
+  me: () => get<User>('/api/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    post<User>('/api/auth/change-password', { currentPassword, newPassword }),
+  /** The student's own details (used for the mobile number; the name stays as it is). */
+  updateProfile: (firstName: string, lastName: string, phoneNumber: string | null) =>
+    put<User>('/api/account/profile', { firstName, lastName, phoneNumber }),
+  /** Signs out of the app only; the website stays signed in. */
+  logout: () => post<unknown>('/api/auth/logout'),
 };
 
-async function getOrFetch<T>(fallback: T, path: string, schema: import('zod').ZodType<T>): Promise<T> {
-  if (!isApiConfigured) return fallback;
-  try {
-    return parseApiResponse(await apiRequest<unknown>(path), schema);
-  } catch (error) {
-    console.warn(`[API] Remote call to ${path} failed, falling back to local dataset:`, error);
-    return fallback;
-  }
+export const learnApi = {
+  me: () => get<LearnerSummary>('/api/learn/me'),
+  /** 'English' | 'Punjabi' | 'Hindi' | 'Urdu' — saved on the profile, shared with the website. */
+  setLanguage: (language: string) => put<string>('/api/learn/me/language', { language }),
+  translations: (language: string, texts: string[]) =>
+    post<Record<string, string>>('/api/learn/translations', { language, texts }),
+  courses: () => get<CourseCard[]>('/api/learn/courses'),
+  course: (id: string) => get<CourseOutline>(`/api/learn/courses/${encodeURIComponent(id)}`),
+  enroll: (id: string) => post<CourseOutline>(`/api/learn/courses/${encodeURIComponent(id)}/enroll`),
+  lesson: (id: string) => get<Lesson>(`/api/learn/lessons/${encodeURIComponent(id)}`),
+  complete: (id: string, scorePercent: number, correctAnswers: number, totalQuestions: number) =>
+    post<LessonResult>(`/api/learn/lessons/${encodeURIComponent(id)}/complete`, { scorePercent, correctAnswers, totalQuestions }),
+  /** A syllabus PDF link that works for a few minutes, only for students who may see its course. */
+  documentLink: (url: string) => post<{ url: string; expiresAtUtc: string }>('/api/documents/link', { url }),
+};
+
+/** A weekly live class of one of my batches (days + time in Italy time). The link comes only while it is open. */
+export interface DailyClass {
+  id: string;
+  title: string;
+  batchId: string;
+  batchName: string;
+  mentorName?: string | null;
+  days: string[];
+  startTime?: string | null;
+  endTime?: string | null;
+  meetingUrl?: string | null;
+  nextStartUtc?: string | null;
+  nextEndUtc?: string | null;
+  isOpen: boolean;
 }
 
-export const studentService = {
-  dashboard: () => getOrFetch<DashboardSummary>(demoDashboard, apiEndpoints.dashboard, responseContracts.dashboard),
-  courses: () => getOrFetch<CourseSummary[]>([
-    ...demoCourses,
-    ...demoCatalogue.filter(course => demoEnrollments.has(course.id)).map(course => ({ ...course, enrollmentStatus: 'enrolled' as const })),
-  ], apiEndpoints.courses, responseContracts.courses),
-  catalogue: () => getOrFetch<CourseSummary[]>(demoCatalogue.filter(course => !demoEnrollments.has(course.id)), apiEndpoints.catalogue, responseContracts.courses),
-  async enrollCourse(courseId: string) {
-    demoEnrollments.add(courseId);
-    if (!isApiConfigured) {
-      return;
-    }
-    try {
-      await apiRequest<void>(apiEndpoints.enrollCourse(courseId), { method: 'POST', body: {} });
-    } catch (error) {
-      console.warn(`[API] enrollCourse failed, maintaining local enrollment:`, error);
-    }
-  },
-  lessons: (courseId: string) =>
-    getOrFetch<Lesson[]>(demoLessons(courseId), apiEndpoints.courseLessons(courseId), responseContracts.lessons),
-  assignments: async (courseId: string): Promise<MobileAssignment[]> => {
-    if (!isApiConfigured) return [];
-    try {
-      const response = await apiRequest<MobileAssignment[]>(apiEndpoints.courseAssignments(courseId));
-      return Array.isArray(response) ? response : [];
-    } catch {
-      return [];
-    }
-  },
-  submitAssignment: async (assignmentId: string, submissionText?: string, submissionFileUrl?: string): Promise<MobileAssignment> => {
-    return apiRequest<MobileAssignment>(apiEndpoints.submitAssignment(assignmentId), {
-      method: 'POST',
-      body: { submissionText, submissionFileUrl },
-    });
-  },
-  quizzes: () => getOrFetch<QuizSummary[]>(demoQuizzes, apiEndpoints.quizzes, responseContracts.quizzes),
-  async startQuiz(quizId: string): Promise<QuizSession> {
-    const demoSession: QuizSession = {
-      id: 'demo-session',
-      quizId,
-      title: 'Everyday English · Unit 4',
-      durationSeconds: 600,
-      questions: [
-        {
-          id: 'question-1',
-          prompt: 'Choose the correct phrase: “Could you tell me where _____?”',
-          answers: [
-            { id: 'a', text: 'is the station' },
-            { id: 'b', text: 'the station is' },
-            { id: 'c', text: 'does the station' },
-          ],
-        },
-      ],
-    };
+export const dailyClassesApi = {
+  mine: () => get<DailyClass[]>('/api/daily-classes/mine'),
+};
 
-    if (!isApiConfigured) {
-      return demoSession;
-    }
-    try {
-      const response = await apiRequest<unknown>(apiEndpoints.quizSession(quizId), { method: 'POST', body: {} });
-      return parseApiResponse(response, responseContracts.quizSession);
-    } catch (error) {
-      console.warn(`[API] startQuiz failed, falling back to demo session:`, error);
-      return demoSession;
-    }
-  },
-  async submitQuizAnswer(quizId: string, sessionId: string, questionId: string, answerId: string): Promise<QuizAnswerResult> {
-    const fallbackResult: QuizAnswerResult = {
-      correct: answerId === 'b',
-      explanation: 'In indirect questions, use statement word order: subject before verb.',
-      correctAnswerId: 'b',
-    };
-    if (!isApiConfigured) {
-      return fallbackResult;
-    }
-    try {
-      const response = await apiRequest<unknown>(apiEndpoints.quizAnswer(quizId), {
-        method: 'POST',
-        body: { sessionId, questionId, answerId },
-      });
-      return parseApiResponse(response, responseContracts.quizAnswer);
-    } catch (error) {
-      console.warn(`[API] submitQuizAnswer failed, falling back to local evaluation:`, error);
-      return fallbackResult;
-    }
-  },
-  async tutorReply(message: string): Promise<TutorReply> {
-    const fallbackReply: TutorReply = {
-      messages: [{
-        id: `demo-${Date.now()}`,
-        role: 'assistant',
-        content: `That’s a great question about “${message}”. In your connected tutor service, this response will be generated based on your current courses and learning level.`,
-        createdAt: new Date().toISOString(),
-      }],
-    };
-    if (!isApiConfigured) {
-      return fallbackReply;
-    }
-    try {
-      const response = await apiRequest<unknown>(apiEndpoints.tutorMessages, { method: 'POST', body: { message } });
-      return parseApiResponse(response, responseContracts.tutorReply);
-    } catch (error) {
-      console.warn(`[API] tutorReply failed, returning fallback tutor reply:`, error);
-      return fallbackReply;
-    }
-  },
-  progress: () => getOrFetch<ProgressSummary>(demoProgress, apiEndpoints.progress, responseContracts.progress),
-  liveClasses: () => getOrFetch<LiveClass[]>(demoClasses, apiEndpoints.liveClasses, responseContracts.liveClasses),
-  certificates: () => getOrFetch<Certificate[]>(demoCertificates, apiEndpoints.certificates, responseContracts.certificates),
-  notifications: () => getOrFetch<StudentNotification[]>(
-    demoNotifications.map(item => ({ ...item, read: item.read || demoReadNotifications.has(item.id) })),
-    apiEndpoints.notifications,
-    responseContracts.notifications,
-  ),
-  async markNotificationRead(notificationId: string): Promise<void> {
-    demoReadNotifications.add(notificationId);
-    if (!isApiConfigured) {
-      return;
-    }
-    try {
-      await apiRequest<void>(apiEndpoints.notificationRead(notificationId), { method: 'POST' });
-    } catch (error) {
-      console.warn(`[API] markNotificationRead failed, maintained locally:`, error);
-    }
-  },
-  profile: () => getOrFetch<Student>(demoDashboard.student, apiEndpoints.profile, responseContracts.student),
-  async updateLanguage(language: string): Promise<void> {
-    if (!isApiConfigured) {
-      return;
-    }
-    try {
-      await apiRequest<void>(apiEndpoints.language, { method: 'PUT', body: { language } });
-    } catch (error) {
-      console.warn(`[API] updateLanguage failed:`, error);
-    }
-  },
+export const announcementsApi = {
+  list: () => get<Announcement[]>('/api/announcements'),
+};
+
+export const notificationsApi = {
+  /** Latest 50, newest first. */
+  list: () => get<NotificationItem[]>('/api/notifications'),
+  history: (page: number, pageSize = 20) =>
+    get<PagedResult<NotificationItem>>(`/api/notifications/history?page=${page}&pageSize=${pageSize}&unreadOnly=false`),
+  unreadCount: () => get<{ unreadCount: number }>('/api/notifications/unread-count'),
+  markRead: (id: string) => post<NotificationBulkResult>(`/api/notifications/${encodeURIComponent(id)}/read`),
+  markAllRead: () => post<NotificationBulkResult>('/api/notifications/read-all'),
+  remove: (id: string) => del<NotificationBulkResult>(`/api/notifications/${encodeURIComponent(id)}`),
 };

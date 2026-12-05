@@ -1,81 +1,207 @@
-import React, { useCallback } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Award, Bell, ChevronRight, UserRound, Video } from 'lucide-react-native';
+import React, { useRef, useState } from 'react';
+import { Alert, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { Lock, LogOut } from 'lucide-react-native';
+import { authApi } from '../api/services';
 import { useAuth } from '../auth/AuthContext';
-import { studentService } from '../api/services';
-import { useResource } from '../hooks/useResource';
-import { isApiConfigured } from '../config/api';
-import type { RootStackParamList } from '../navigation/navigationTypes';
-import { colors } from '../theme/colors';
-import { Button } from '../components/Button';
-import { InlineNotice } from '../components/Feedback';
-import { PageHeading } from '../components/PageHeading';
 import { Screen } from '../components/Screen';
+import { Button, Card, H1, H2, Muted, Notice } from '../components/ui';
+import { LanguageChips, PasswordField, PhoneField } from '../components/forms';
+import { APP_VERSION } from '../config/api';
+import { useI18n } from '../i18n';
+import { colors, font } from '../theme/colors';
 
-type Navigation = NativeStackNavigationProp<RootStackParamList>;
-
+/** The student's own account — the website's Profile page: details, phone, language, password; plus signing out. */
 export function ProfileScreen() {
-  const navigation = useNavigation<Navigation>();
-  const { student: sessionStudent, signOut } = useAuth();
-  const loadProfile = useCallback(() => studentService.profile(), []);
-  const { data: profile, error: profileError } = useResource(loadProfile);
-  const student = profile ?? sessionStudent;
+  const { user, logout } = useAuth();
+  const { t } = useI18n();
+  const [signingOut, setSigningOut] = useState(false);
+  const initials = (user?.fullName || user?.email || '?').split(' ').filter(Boolean).map(p => p[0]).join('').slice(0, 2).toUpperCase();
 
-  const confirmSignOut = () => {
-    if (!isApiConfigured) {
-      Alert.alert('Demo mode', 'Set API_BASE_URL in src/config/api.ts to test sign-in and sign-out with the .NET API.');
-      return;
-    }
-    Alert.alert('Sign out?', 'You can sign in again at any time.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Sign out', style: 'destructive', onPress: () => {
-      signOut().catch(cause => {
-        Alert.alert('Signed out on this device', cause instanceof Error ? cause.message : 'The server session could not be closed.');
-      });
-    } },
+  function confirmSignOut() {
+    Alert.alert(t('nav.signOut'), t('app.signOutConfirm'), [
+      { text: t('app.cancel'), style: 'cancel' },
+      {
+        text: t('nav.signOut'),
+        style: 'destructive',
+        onPress: async () => {
+          setSigningOut(true);
+          await logout();
+        },
+      },
     ]);
-  };
+  }
 
   return (
     <Screen>
-      <PageHeading title="Your profile" subtitle="Your learning account and preferences." />
-      <View style={styles.profile}>
-        <View style={styles.avatar}><UserRound color={colors.blue} size={26} /></View>
-        <Text style={styles.name}>{student?.displayName ?? 'Student'}</Text>
-        {student?.email ? <Text style={styles.email}>{student.email}</Text> : null}
-        <View style={styles.member}><Text style={styles.memberText}>✦  SSEUROPA LEARNER</Text></View>
+      <View style={styles.head}>
+        <H1>{t('profile.title')}</H1>
+        <Muted>{t('profile.subtitle')}</Muted>
       </View>
-      {profileError ? <InlineNotice message={profileError.message} /> : null}
-      <MenuItem icon={<Award color={colors.blue} size={17} />} title="My certificates" description="View and verify achievements" onPress={() => navigation.navigate('Certificates')} />
-      <MenuItem icon={<Bell color={colors.blue} size={17} />} title="Notifications" description="Classes, tests and updates" onPress={() => navigation.navigate('Notifications')} />
-      <MenuItem icon={<Video color={colors.blue} size={17} />} title="Live classes" description="Schedule and attendance" onPress={() => navigation.navigate('LiveClasses')} />
-      <Button title="Sign out" variant="secondary" onPress={confirmSignOut} />
+
+      <Card style={styles.card}>
+        <View style={styles.id}>
+          <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
+          <View style={styles.flex}>
+            <Text style={styles.name}>{user?.fullName || t('common.student')}</Text>
+            <Muted>{user?.email}</Muted>
+          </View>
+        </View>
+        <Row label={t('profile.name')} value={user?.fullName ?? ''} />
+        <Row label={t('profile.email')} value={user?.email ?? ''} />
+        <Muted>{t('profile.detailsHint')}</Muted>
+        <View style={styles.divider} />
+        <PhoneRow />
+        <View style={styles.divider} />
+        <Text style={styles.label}>{t('profile.language')}</Text>
+        <LanguageChips compact />
+      </Card>
+
+      <ChangePasswordCard />
+
+      <Button tone="outline" title={t('nav.signOut')} icon={<LogOut size={18} color={colors.red600} />} loading={signingOut} onPress={confirmSignOut} />
+      <Muted style={styles.version}>SS Europa · {t('app.version', { v: APP_VERSION })}</Muted>
     </Screen>
   );
 }
 
-function MenuItem({ icon, title, description, onPress }: { icon: React.ReactNode; title: string; description: string; onPress: () => void }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <Pressable onPress={onPress} style={styles.menuItem} accessibilityRole="button">
-      <View style={styles.menuIcon}>{icon}</View>
-      <View style={styles.menuCopy}><Text style={styles.menuTitle}>{title}</Text><Text style={styles.menuDescription}>{description}</Text></View>
-      <ChevronRight color="#AAB5C6" size={19} />
-    </Pressable>
+    <View style={styles.row}>
+      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.value} selectable>{value}</Text>
+    </View>
+  );
+}
+
+/** The student's mobile / WhatsApp number: country code first, then the number. */
+function PhoneRow() {
+  const { user, updateUser } = useAuth();
+  const { t } = useI18n();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(user?.phoneNumber ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    if (!user || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await authApi.updateProfile(user.firstName, user.lastName, value.trim() || null);
+      updateUser({ phoneNumber: updated.phoneNumber ?? null });
+      setEditing(false);
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('login.error'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.gap}>
+      <Text style={styles.label}>{t('profile.phone')}</Text>
+      {saved && !editing ? <Notice tone="success" message={t('profile.phoneSaved')} /> : null}
+      {!editing ? (
+        <View style={styles.phoneLine}>
+          <Text style={[styles.value, styles.flex, !user?.phoneNumber && styles.none]}>{user?.phoneNumber || t('profile.phoneNone')}</Text>
+          <Button size="sm" tone="light" title={user?.phoneNumber ? t('profile.editPhone') : t('profile.addPhone')}
+            onPress={() => {
+              setValue(user?.phoneNumber ?? '');
+              setSaved(false);
+              setEditing(true);
+            }} />
+        </View>
+      ) : (
+        <View style={styles.gap}>
+          {error ? <Notice tone="error" message={error} /> : null}
+          <PhoneField label={t('profile.phone')} value={value} onChange={setValue} />
+          <View style={styles.buttons}>
+            <Button size="sm" title={t('profile.savePhone')} loading={busy} disabled={!value.trim()} onPress={save} />
+            <Button size="sm" tone="light" title={t('profile.cancel')} disabled={busy} onPress={() => {
+              setEditing(false);
+              setError(null);
+            }} />
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ChangePasswordCard() {
+  const { t } = useI18n();
+  const { changePassword } = useAuth();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const nextRef = useRef<TextInputInstance>(null);
+  const repeatRef = useRef<TextInputInstance>(null);
+  const ready = !!current && !!next && !!repeat;
+
+  async function submit() {
+    if (busy) return;
+    setError(null);
+    setDone(false);
+    if (next !== repeat) {
+      setError(t('login.pwMismatch'));
+      return;
+    }
+    setBusy(true);
+    try {
+      // Changes the password on the account (website + app) and keeps this phone signed in with the new one.
+      await changePassword(current, next);
+      setCurrent('');
+      setNext('');
+      setRepeat('');
+      setDone(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('login.error'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card style={styles.card}>
+      <View style={styles.titleRow}>
+        <Lock size={18} color={colors.ink} />
+        <H2>{t('profile.changePassword')}</H2>
+      </View>
+      <Muted>{t('profile.changePasswordHint')}</Muted>
+      {done ? <Notice tone="success" message={t('profile.passwordChanged')} /> : null}
+      {error ? <Notice tone="error" message={error} /> : null}
+      <PasswordField label={t('profile.currentPassword')} value={current} onChangeText={setCurrent} autoComplete="current-password" textContentType="password"
+        returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => nextRef.current?.focus()} />
+      <PasswordField ref={nextRef} label={t('login.newPassword')} value={next} onChangeText={setNext} autoComplete="new-password" textContentType="newPassword" placeholder={t('login.pwRule')}
+        returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => repeatRef.current?.focus()} />
+      <PasswordField ref={repeatRef} label={t('login.repeatPassword')} value={repeat} onChangeText={setRepeat} autoComplete="new-password" textContentType="newPassword"
+        returnKeyType="done" onSubmitEditing={() => ready && void submit()} />
+      <Button title={busy ? t('login.savingPw') : t('profile.savePassword')} loading={busy} disabled={!ready} onPress={submit} />
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  profile: { alignItems: 'center', padding: 20, backgroundColor: colors.white, borderRadius: 18, borderWidth: 1, borderColor: colors.line, marginBottom: 13 },
-  avatar: { width: 60, height: 60, borderRadius: 22, backgroundColor: colors.paleBlue, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#D9E7FC' },
-  name: { color: colors.ink, fontSize: 16, fontWeight: '900', marginTop: 10 },
-  email: { color: colors.muted, fontSize: 10, marginTop: 3 },
-  member: { marginTop: 10, backgroundColor: colors.paleGold, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 5 },
-  memberText: { color: '#8E640A', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  menuItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 14, padding: 11, marginBottom: 8 },
-  menuIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: colors.paleBlue, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  menuCopy: { flex: 1 },
-  menuTitle: { color: colors.ink, fontSize: 11, fontWeight: '800' },
-  menuDescription: { color: colors.muted, fontSize: 9, marginTop: 3 },
+  flex: { flex: 1 },
+  gap: { gap: 8 },
+  head: { gap: 4 },
+  card: { gap: 12 },
+  id: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.blue600, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: colors.white, fontSize: font.xl, fontWeight: '800' },
+  name: { color: colors.ink, fontSize: font.lg, fontWeight: '800' },
+  row: { gap: 2 },
+  label: { color: colors.muted, fontSize: font.xs, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.4 },
+  value: { color: colors.ink, fontSize: font.md, fontWeight: '600' },
+  none: { color: colors.muted, fontWeight: '400' },
+  divider: { height: 1, backgroundColor: colors.line },
+  phoneLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  buttons: { flexDirection: 'row', gap: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  version: { textAlign: 'center' },
 });

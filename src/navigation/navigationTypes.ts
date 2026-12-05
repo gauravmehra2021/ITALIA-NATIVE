@@ -1,19 +1,18 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
+/** Bottom tabs — the same sections as the student website's menu. */
 export type TabParamList = {
-  Dashboard: undefined;
-  /** Opened from a notification: show this course (and lesson) expanded. */
-  Courses: { courseId?: string; lessonId?: string; openedAt?: number } | undefined;
-  Quizzes: undefined;
-  AITutor: undefined;
+  Home: undefined;
+  Courses: undefined;
+  Live: undefined;
   Progress: undefined;
+  Profile: undefined;
 };
 
 export type RootStackParamList = {
   Main: NavigatorScreenParams<TabParamList> | undefined;
-  Login: undefined;
-  LiveClasses: undefined;
-  Certificates: undefined;
+  Course: { courseId: string };
+  Lesson: { lessonId: string };
   Notifications: undefined;
-  Profile: undefined;
+  Pdf: { url: string; title: string };
 };

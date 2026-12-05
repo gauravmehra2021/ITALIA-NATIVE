@@ -7,9 +7,10 @@ import {
   LogLevel,
   type IRetryPolicy,
 } from '@microsoft/signalr';
-import { API_BASE_URL, apiEndpoints } from '../config/api';
-import { getSessionTokens } from '../api/sessionStore';
-import { notificationsApi, type LiveNotification } from './notificationsApi';
+import { API_BASE_URL } from '../config/api';
+import { loadSession } from '../api/session';
+import { notificationsApi } from '../api/services';
+import type { NotificationItem } from '../types';
 
 /**
  * Live notifications over SignalR while the app is open.
@@ -28,7 +29,7 @@ import { notificationsApi, type LiveNotification } from './notificationsApi';
 export type RealtimeStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
 export type RealtimeHandlers = {
-  onNotification: (n: LiveNotification) => void;
+  onNotification: (n: NotificationItem) => void;
   onUnreadCount: (count: number) => void;
   /** The sender deleted these notifications. */
   onRemoved?: (ids: string[], unreadCount: number) => void;
@@ -69,8 +70,8 @@ export class NotificationsRealtime {
 
   private build(): HubConnection {
     const connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE_URL}${apiEndpoints.notificationsHub}`, {
-        accessTokenFactory: async () => (await getSessionTokens())?.accessToken ?? '',
+      .withUrl(`${API_BASE_URL}/hubs/notifications`, {
+        accessTokenFactory: async () => (await loadSession())?.accessToken ?? '',
         // React Native: WebSockets only (no EventSource), and no negotiate round-trip needed.
         transport: HttpTransportType.WebSockets,
         skipNegotiation: true,
@@ -79,7 +80,7 @@ export class NotificationsRealtime {
       .configureLogging(__DEV__ ? LogLevel.Information : LogLevel.Warning)
       .build();
 
-    connection.on('notificationReceived', (n: LiveNotification) => this.handlers.onNotification(n));
+    connection.on('notificationReceived', (n: NotificationItem) => this.handlers.onNotification(n));
     connection.on('unreadCountChanged', (c: { unreadCount: number }) => this.handlers.onUnreadCount(c.unreadCount));
     connection.on('notificationsRemoved', (e: { ids: string[]; unreadCount: number }) => this.handlers.onRemoved?.(e.ids, e.unreadCount));
     connection.onreconnecting(() => this.handlers.onStatus('reconnecting'));
@@ -102,8 +103,8 @@ export class NotificationsRealtime {
 
     this.handlers.onStatus('connecting');
     try {
-      // One API call first: renews an expired access token (httpClient refreshes on 401) and gives the badge.
-      this.handlers.onUnreadCount(await notificationsApi.unreadCount());
+      // One API call first: renews an expired access token (the http client refreshes on 401) and gives the badge.
+      this.handlers.onUnreadCount((await notificationsApi.unreadCount()).unreadCount);
       await this.connection.start();
       this.handlers.onStatus('connected');
       this.handlers.onConnected();

@@ -73,3 +73,7 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Release signing (keep a safe copy outside the repo)
+android/keystore.properties
+android/keystores/

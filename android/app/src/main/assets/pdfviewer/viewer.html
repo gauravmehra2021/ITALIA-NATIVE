@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=4, user-scalable=yes">
+<!--
+  SS Europa study-sheet viewer (in the app only). Same behaviour as the website's PdfViewer:
+  the PDF is drawn page by page as pictures with the student's name and email across every page;
+  there is no download, print, text selection or link following. pdf.js 3.11 (Apache-2.0, see LICENSE-pdfjs.txt).
+  The app sets window.__SSE = { url, mark } before this page runs.
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: #e9edf5; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 8px 32px; }
+  canvas { display: block; background: #fff; box-shadow: 0 2px 8px rgba(15, 27, 51, .12); border-radius: 4px; max-width: 100%; }
+</style>
+<script src="pdf.min.js"></script>
+<script src="pdf.worker.min.js"></script>
+</head>
+<body oncontextmenu="return false">
+<div id="pages"></div>
+<script>
+(function () {
+  var send = function (msg) {
+    if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg));
+  };
+  var cfg = window.__SSE || {};
+  if (!cfg.url || !window.pdfjsLib) { send({ type: 'error' }); return; }
+
+  // pdf.worker.min.js is loaded above, so pdf.js works without a separate worker thread.
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+
+  function watermark(ctx, w, h, text, ratio) {
+    ctx.save();
+    ctx.globalAlpha = 0.13;
+    ctx.fillStyle = '#0b3d91';
+    ctx.font = '600 ' + Math.round(15 * ratio) + 'px sans-serif';
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-Math.PI / 7);
+    var step = Math.round(150 * ratio);
+    var span = Math.hypot(w, h);
+    var textWidth = ctx.measureText(text).width + 60 * ratio;
+    for (var y = -span / 2; y < span / 2; y += step)
+      for (var x = -span / 2; x < span / 2; x += textWidth) ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  // Fetch the bytes ourselves (the signed link works for a few minutes only), then draw.
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', cfg.url, true);
+  xhr.responseType = 'arraybuffer';
+  xhr.timeout = 60000;
+  xhr.onerror = xhr.ontimeout = function () { send({ type: 'error' }); };
+  xhr.onload = function () {
+    if (xhr.status !== 200 || !xhr.response) { send({ type: 'error', status: xhr.status }); return; }
+    render(new Uint8Array(xhr.response)).catch(function () { send({ type: 'error' }); });
+  };
+  xhr.send();
+
+  async function render(data) {
+    var doc = await window.pdfjsLib.getDocument({ data: data, isEvalSupported: false }).promise;
+    send({ type: 'ready', pages: doc.numPages });
+    var host = document.getElementById('pages');
+    var width = Math.min((document.documentElement.clientWidth || 360) - 16, 900);
+    // Sharp enough to read, small enough for phones with little memory.
+    var ratio = Math.min(window.devicePixelRatio || 1, 2);
+    var mark = cfg.mark || 'SS Europa';
+    for (var n = 1; n <= doc.numPages; n++) {
+      var page = await doc.getPage(n);
+      var base = page.getViewport({ scale: 1 });
+      var viewport = page.getViewport({ scale: (width / base.width) * ratio });
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.style.width = width + 'px';
+      canvas.setAttribute('aria-label', 'Page ' + n);
+      var ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      page.cleanup();
+      watermark(ctx, canvas.width, canvas.height, mark, ratio);
+      host.appendChild(canvas);
+    }
+    send({ type: 'done' });
+  }
+})();
+</script>
+</body>
+</html>

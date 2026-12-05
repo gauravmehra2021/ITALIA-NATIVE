@@ -1,75 +1,100 @@
-import React, { useCallback } from 'react';
-import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Video } from 'lucide-react-native';
-import { studentService } from '../api/services';
-import type { LiveClass } from '../api/types';
+import { dailyClassesApi, type DailyClass } from '../api/services';
 import { useResource } from '../hooks/useResource';
-import { colors } from '../theme/colors';
-import { Button } from '../components/Button';
-import { EmptyState, ErrorState, LoadingState } from '../components/Feedback';
-import { PageHeading } from '../components/PageHeading';
 import { Screen } from '../components/Screen';
+import { Badge, Button, Card, Empty, ErrorState, H1, Loading, Muted, Notice } from '../components/ui';
+import { useI18n } from '../i18n';
+import { WEEK, dayName, openExternal, shouldBeOpen, useNow } from '../lib/classes';
+import { colors, font, radius } from '../theme/colors';
 
+/**
+ * My batches' weekly live classes — the website's Live classes page (LiveClassesPage + DailyClasses).
+ * Join works from 5 minutes before the start until the end; the API sends the link only while the class is open.
+ */
 export function LiveClassesScreen() {
-  const load = useCallback(() => studentService.liveClasses(), []);
-  const { data, error, isLoading, refresh } = useResource(load);
+  const { t } = useI18n();
+  const { data, error, loading, refreshing, reload, refresh, revalidate } = useResource(() => dailyClassesApi.mine());
+  const now = useNow(10_000);
+
+  // While this tab is open: fetch again every minute (classes can be added, moved or cancelled).
+  useFocusEffect(useCallback(() => {
+    void revalidate();
+    const id = setInterval(() => void revalidate(), 60_000);
+    return () => clearInterval(id);
+  }, [revalidate]));
+
+  // The join window just opened (or closed) on this phone's clock: fetch again to get (or drop) the link.
+  const items = data ?? [];
+  const stale = items.some(d => shouldBeOpen(d, now) !== d.isOpen || (!shouldBeOpen(d, now) && !!d.nextEndUtc && now >= +new Date(d.nextEndUtc)));
+  useEffect(() => {
+    if (stale) void revalidate();
+  }, [stale, revalidate]);
+
+  if (loading && !data) return <Loading label={t('live.loading')} />;
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
+
   return (
-    <Screen>
-      <PageHeading title="Live classes" subtitle="Learn together, wherever you are." />
-      {isLoading ? <LoadingState label="Loading your schedule..." /> : error ? <ErrorState message={error.message} onRetry={() => { refresh(); }} /> : !data?.length ? (
-        <EmptyState title="No classes scheduled" description="Your upcoming live classes will appear here." />
-      ) : data.map(item => <LiveClassCard key={item.id} item={item} />)}
+    <Screen refreshing={refreshing} onRefresh={refresh}>
+      <View style={styles.head}>
+        <H1>{t('live.title')}</H1>
+        <Muted>{t('live.subtitle')}</Muted>
+      </View>
+      <Notice message={t('live.tips')} />
+      {items.map(d => <ClassRow key={d.id} item={d} open={shouldBeOpen(d, now) && !!d.meetingUrl} />)}
+      {items.length === 0 && (
+        <Card><Empty emoji="🗓️" title={t('live.none')} text={t('live.noneEnrolled')} /></Card>
+      )}
     </Screen>
   );
 }
 
-function LiveClassCard({ item }: { item: LiveClass }) {
-  const starts = new Date(item.startsAt);
-  const validDate = !Number.isNaN(starts.getTime());
-
-  const join = async () => {
-    if (!item.meetUrl) {
-      Alert.alert('Class link unavailable', 'Your class does not have a meeting link yet. Please check again closer to the start time.');
-      return;
-    }
-    try {
-      const supported = await Linking.canOpenURL(item.meetUrl);
-      if (!supported) {
-        Alert.alert('Unable to open meeting', 'This device cannot open the class link.');
-        return;
-      }
-      await Linking.openURL(item.meetUrl);
-    } catch (cause) {
-      Alert.alert('Unable to open meeting', cause instanceof Error ? cause.message : 'Please try again.');
-    }
-  };
+function ClassRow({ item, open }: { item: DailyClass; open: boolean }) {
+  const { t, locale } = useI18n();
+  let next = '';
+  if (!open && item.nextStartUtc) {
+    const s = new Date(item.nextStartUtc);
+    const today = new Date().toDateString();
+    const tomorrow = new Date(Date.now() + 86_400_000).toDateString();
+    const day = s.toDateString() === today ? t('live.today') : s.toDateString() === tomorrow ? t('live.tomorrow')
+      : s.toLocaleDateString(locale, { weekday: 'long' });
+    next = t('live.nextClass', { day, time: s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) });
+  }
+  const days = WEEK.filter(w => item.days.includes(w)).map(d => dayName(d, locale)).join(', ');
 
   return (
-    <View style={styles.card}>
-      <View style={styles.calendar}><Text style={styles.day}>{validDate ? starts.toLocaleDateString(undefined, { day: '2-digit' }) : '—'}</Text><Text style={styles.month}>{validDate ? starts.toLocaleDateString(undefined, { month: 'short' }).toUpperCase() : 'DATE'}</Text></View>
-      <View style={styles.copy}>
-        <Text style={styles.eyebrow}>{validDate ? starts.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'TIME TO BE CONFIRMED'}</Text>
-        <Text style={styles.title}>{item.title}</Text>
-        <Text style={styles.caption}>{item.courseTitle} · {item.durationMinutes} min · {item.instructorName}</Text>
-        <View style={styles.attendance}><View style={[styles.attendanceDot, item.attendanceStatus === 'present' && styles.present]} /><Text style={styles.attendanceText}>Attendance: {item.attendanceStatus.replace('-', ' ')}</Text></View>
-        <Button title="Join class" variant="success" compact onPress={() => { join(); }} />
+    <View style={[styles.row, open && styles.rowOpen]}>
+      <View style={styles.top}>
+        <View style={[styles.icon, open && styles.iconOpen]}><Video size={22} color={open ? colors.white : colors.blue700} /></View>
+        <View style={styles.flex}>
+          <Text style={styles.title}>{item.title}{item.title !== item.batchName ? ` · ${item.batchName}` : ''}</Text>
+          {open && <View style={styles.badge}><Badge label={t('live.liveNow')} tone="red" /></View>}
+          <Text style={styles.time}>{item.startTime}–{item.endTime} ({t('live.italyTime')}) · {days}</Text>
+          <Muted>{open ? item.mentorName ?? '' : next || t('live.joinOpens')}</Muted>
+        </View>
       </View>
-      <Video size={17} color={colors.green} />
+      {open ? (
+        <Button tone="danger" title={t('live.joinNow')} icon={<Video size={18} color={colors.white} />}
+          onPress={() => void openExternal(item.meetingUrl, t('live.openError'))} />
+      ) : (
+        <Button title={t('live.join')} disabled icon={<Video size={18} color={colors.white} />} onPress={() => undefined}
+          accessibilityLabel={`${t('live.join')}. ${t('live.joinOpens')}`} />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: colors.line, padding: 13, marginBottom: 11, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  calendar: { width: 42, height: 48, borderRadius: 12, backgroundColor: colors.paleBlue, alignItems: 'center', justifyContent: 'center' },
-  day: { color: colors.blue, fontSize: 16, fontWeight: '900' },
-  month: { color: colors.blue, fontSize: 7, fontWeight: '900' },
-  copy: { flex: 1 },
-  eyebrow: { color: colors.muted, fontSize: 8, fontWeight: '800', letterSpacing: 0.6 },
-  title: { color: colors.ink, fontSize: 12, fontWeight: '800', marginTop: 5 },
-  caption: { color: colors.muted, fontSize: 9, lineHeight: 14, marginTop: 4 },
-  attendance: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 },
-  attendanceDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.gold },
-  present: { backgroundColor: colors.green },
-  attendanceText: { color: colors.muted, fontSize: 8, textTransform: 'capitalize' },
+  flex: { flex: 1 },
+  head: { gap: 4 },
+  row: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 16, gap: 14 },
+  rowOpen: { borderColor: colors.red500, borderWidth: 2, backgroundColor: '#fff8f8' },
+  top: { flexDirection: 'row', gap: 12 },
+  icon: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.blue100, alignItems: 'center', justifyContent: 'center' },
+  iconOpen: { backgroundColor: colors.red600 },
+  title: { color: colors.ink, fontSize: font.md, fontWeight: '800' },
+  badge: { alignSelf: 'flex-start', marginVertical: 4 },
+  time: { color: colors.ink2, fontSize: font.sm, fontWeight: '700', marginVertical: 2 },
 });

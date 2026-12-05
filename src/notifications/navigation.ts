@@ -1,31 +1,27 @@
 import type { NavigationProp } from '@react-navigation/native';
-import type { StudentNotification } from '../api/types';
+import type { NotificationItem } from '../types';
 import type { RootStackParamList } from '../navigation/navigationTypes';
 
-/** Where a notification leads in the app (null: it has nothing to open). */
+/** Where a notification leads (same targets as the website); null when it has nothing to open. */
 export type NotificationTarget =
-  | { screen: 'Courses'; courseId: string; lessonId?: string }
+  | { screen: 'Lesson'; lessonId: string }
+  | { screen: 'Course'; courseId: string }
   | { screen: 'LiveClasses' }
   | null;
 
-export function notificationTarget(n: StudentNotification): NotificationTarget {
+export function notificationTarget(n: NotificationItem): NotificationTarget {
   const type = n.relatedEntityType;
-  if (type === 'Class' || (!type && (n.kind === 'class' || n.category === 'class'))) return { screen: 'LiveClasses' };
+  if (type === 'Class' || (!type && String(n.type).toLowerCase() === 'class')) return { screen: 'LiveClasses' };
+  if (type === 'Lesson' && n.relatedEntityId) return { screen: 'Lesson', lessonId: n.relatedEntityId };
   const courseId = n.courseId ?? (type === 'Course' ? n.relatedEntityId : null);
-  if (!courseId) return null;
-  return type === 'Lesson' && n.relatedEntityId ? { screen: 'Courses', courseId, lessonId: n.relatedEntityId } : { screen: 'Courses', courseId };
+  return courseId ? { screen: 'Course', courseId } : null;
 }
 
-export function openNotificationTarget(navigation: NavigationProp<RootStackParamList>, n: StudentNotification): boolean {
+export function openNotificationTarget(navigation: NavigationProp<RootStackParamList>, n: NotificationItem): boolean {
   const target = notificationTarget(n);
   if (!target) return false;
-  if (target.screen === 'LiveClasses') {
-    navigation.navigate('LiveClasses');
-  } else {
-    navigation.navigate('Main', {
-      screen: 'Courses',
-      params: { courseId: target.courseId, lessonId: target.lessonId, openedAt: Date.now() },
-    });
-  }
+  if (target.screen === 'LiveClasses') navigation.navigate('Main', { screen: 'Live' });
+  else if (target.screen === 'Lesson') navigation.navigate('Lesson', { lessonId: target.lessonId });
+  else navigation.navigate('Course', { courseId: target.courseId });
   return true;
 }

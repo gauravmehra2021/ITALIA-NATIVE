@@ -1,20 +1,23 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import type { StudentNotification } from '../api/types';
-import { fromLive, notificationsApi } from './notificationsApi';
+import { notificationsApi } from '../api/services';
+import type { NotificationItem } from '../types';
 import { NotificationsRealtime, type RealtimeStatus } from './realtime';
 import { getPushProvider } from './push';
 
 const PAGE_SIZE = 20;
 
 type NotificationsState = {
-  items: StudentNotification[];
+  items: NotificationItem[];
   unreadCount: number;
   status: RealtimeStatus;
   isLoading: boolean;
   isLoadingMore: boolean;
   hasMore: boolean;
-  error: Error | null;
+  error: string | null;
+  /** The newest notification that arrived live while the app was open (for the in-app banner). */
+  incoming: NotificationItem | null;
+  dismissIncoming: () => void;
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -25,76 +28,84 @@ type NotificationsState = {
 const Ctx = createContext<NotificationsState | undefined>(undefined);
 
 /**
- * The student's notifications for the whole app: the header badge and the Notifications screen share it.
- * Live while the app is open (SignalR); reloaded from the API on every (re)connect and when the app
- * returns to the foreground, so nothing sent while offline is missed.
+ * The student's notifications — the same list as on the website (/api/notifications).
+ * Live while the app is open (SignalR); reloaded on every (re)connect and when the app returns to the
+ * foreground, so nothing sent meanwhile is missed. Reading or deleting here also changes it on the website.
  */
 export function NotificationsProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated } = useAuth();
-  const [items, setItems] = useState<StudentNotification[]>([]);
+  const { user } = useAuth();
+  const userId = user && !user.mustChangePassword ? user.id : null;
+  const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [status, setStatus] = useState<RealtimeStatus>('disconnected');
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [incoming, setIncoming] = useState<NotificationItem | null>(null);
   const page = useRef(1);
 
   const refresh = useCallback(async () => {
     try {
-      const [first, count] = await Promise.all([notificationsApi.page(1, PAGE_SIZE), notificationsApi.unreadCount()]);
+      const [first, count] = await Promise.all([notificationsApi.history(1, PAGE_SIZE), notificationsApi.unreadCount()]);
       page.current = 1;
-      setItems(first);
-      setHasMore(first.length === PAGE_SIZE);
-      setUnreadCount(count);
+      setItems(first.items);
+      setHasMore(first.page < first.totalPages);
+      setUnreadCount(count.unreadCount);
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause : new Error('Unable to load notifications.'));
+      setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!userId) {
       setItems([]);
       setUnreadCount(0);
+      setIncoming(null);
       return;
     }
     setIsLoading(true);
     const realtime = new NotificationsRealtime({
-      onNotification: live => {
-        const n = fromLive(live);
+      onNotification: n => {
         setItems(list => (list.some(x => x.id === n.id) ? list : [n, ...list]));
-        if (!n.read) setUnreadCount(c => c + 1);
+        if (!n.isRead) {
+          setUnreadCount(c => c + 1);
+          setIncoming(n);
+        }
       },
       onUnreadCount: setUnreadCount,
       onRemoved: (ids, count) => {
         setItems(list => list.filter(n => !ids.includes(n.id)));
+        setIncoming(cur => (cur && ids.includes(cur.id) ? null : cur));
         setUnreadCount(count);
       },
-      onConnected: () => { refresh(); },
+      onConnected: () => {
+        void refresh();
+      },
       onStatus: setStatus,
     });
     realtime.start();
-    refresh();
-    // Push (closed app) is not set up yet; this is where its device token would be registered.
+    void refresh();
+    // Closed-app push is not set up yet (needs Firebase); this is where its device token would be registered.
     getPushProvider().register().catch(() => null);
     return () => {
-      realtime.stop();
+      void realtime.stop();
     };
-  }, [isAuthenticated, refresh]);
+  }, [userId, refresh]);
 
   const loadMore = useCallback(async () => {
     if (isLoadingMore || !hasMore) return;
     setIsLoadingMore(true);
     try {
-      const next = await notificationsApi.page(page.current + 1, PAGE_SIZE);
-      page.current += 1;
-      setItems(list => [...list, ...next.filter(n => !list.some(x => x.id === n.id))]);
-      setHasMore(next.length === PAGE_SIZE);
+      const next = await notificationsApi.history(page.current + 1, PAGE_SIZE);
+      page.current = next.page;
+      setItems(list => [...list, ...next.items.filter(n => !list.some(x => x.id === n.id))]);
+      setHasMore(next.page < next.totalPages);
     } catch (cause) {
-      setError(cause instanceof Error ? cause : new Error('Unable to load older notifications.'));
+      setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setIsLoadingMore(false);
     }
@@ -103,45 +114,47 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const markRead = useCallback(async (id: string) => {
     let changed = false;
     setItems(list => list.map(n => {
-      if (n.id !== id || n.read) return n;
+      if (n.id !== id || n.isRead) return n;
       changed = true;
-      return { ...n, read: true };
+      return { ...n, isRead: true };
     }));
     if (changed) setUnreadCount(c => Math.max(0, c - 1));
     try {
-      await notificationsApi.markRead(id);
+      setUnreadCount((await notificationsApi.markRead(id)).unreadCount);
     } catch {
-      refresh();
+      void refresh();
     }
   }, [refresh]);
 
   const markAllRead = useCallback(async () => {
-    setItems(list => list.map(n => (n.read ? n : { ...n, read: true })));
+    setItems(list => list.map(n => (n.isRead ? n : { ...n, isRead: true })));
     setUnreadCount(0);
     try {
-      setUnreadCount(await notificationsApi.markAllRead());
+      setUnreadCount((await notificationsApi.markAllRead()).unreadCount);
     } catch {
-      refresh();
+      void refresh();
     }
   }, [refresh]);
 
   const remove = useCallback(async (id: string) => {
     let wasUnread = false;
     setItems(list => list.filter(n => {
-      if (n.id === id && !n.read) wasUnread = true;
+      if (n.id === id && !n.isRead) wasUnread = true;
       return n.id !== id;
     }));
     if (wasUnread) setUnreadCount(c => Math.max(0, c - 1));
     try {
-      await notificationsApi.remove(id);
+      setUnreadCount((await notificationsApi.remove(id)).unreadCount);
     } catch {
-      refresh();
+      void refresh();
     }
   }, [refresh]);
 
+  const dismissIncoming = useCallback(() => setIncoming(null), []);
+
   const value = useMemo<NotificationsState>(
-    () => ({ items, unreadCount, status, isLoading, isLoadingMore, hasMore, error, refresh, loadMore, markRead, markAllRead, remove }),
-    [items, unreadCount, status, isLoading, isLoadingMore, hasMore, error, refresh, loadMore, markRead, markAllRead, remove],
+    () => ({ items, unreadCount, status, isLoading, isLoadingMore, hasMore, error, incoming, dismissIncoming, refresh, loadMore, markRead, markAllRead, remove }),
+    [items, unreadCount, status, isLoading, isLoadingMore, hasMore, error, incoming, dismissIncoming, refresh, loadMore, markRead, markAllRead, remove],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -1,32 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-type ResourceState<T> = {
-  data: T | null;
-  error: Error | null;
-  isLoading: boolean;
-  refresh: () => Promise<void>;
-};
-
-export function useResource<T>(loader: () => Promise<T>): ResourceState<T> {
+/**
+ * Loads data for a screen. Keeps the last data while reloading (pull-to-refresh), ignores answers that arrive
+ * after the screen closed, and exposes `setData` for screens that update the data themselves (e.g. after enrolling).
+ */
+export function useResource<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const latest = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
 
-  const refresh = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const load = useCallback(loader, deps);
+
+  const run = useCallback(async (mode: 'initial' | 'refresh' | 'silent') => {
+    const id = ++latest.current;
+    if (mode === 'initial') setLoading(true);
+    if (mode === 'refresh') setRefreshing(true);
     try {
-      setData(await loader());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause : new Error('Unable to load this content.'));
+      const value = await load();
+      if (alive.current && id === latest.current) {
+        setData(value);
+        setError(null);
+      }
+    } catch (e) {
+      if (alive.current && id === latest.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setIsLoading(false);
+      if (alive.current && id === latest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [loader]);
+  }, [load]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    void run('initial');
+  }, [run]);
 
-  return { data, error, isLoading, refresh };
+  return {
+    data,
+    error,
+    loading,
+    refreshing,
+    setData,
+    reload: useCallback(() => run('initial'), [run]),
+    refresh: useCallback(() => run('refresh'), [run]),
+    /** Reload without spinners (e.g. when the screen comes back into view). */
+    revalidate: useCallback(() => run('silent'), [run]),
+  };
 }
