@@ -341,6 +341,9 @@ export const en = {
     phoneHint: 'We use it to contact you on WhatsApp about your classes.',
     creating: 'Creating your account…',
     sameAccount: 'The same account works on the website and in the SS Europa app.',
+    agreePrefix: "By creating an account you agree to our",
+    agreeAnd: "and",
+    agreeSuffix: ".",
     sending: 'Sending…',
     sendCode: 'Send code',
     back: '← Back to sign in',
@@ -425,6 +428,15 @@ export const en = {
     currentPassword: "Current password",
     savePassword: "Change password",
     passwordChanged: "Your password was changed. Use the new password next time you sign in.",
+    privacyTitle: "Privacy and account",
+    deleteTitle: "Delete my account",
+    deleteHint: "Deletes your account and personal details for good: name, email, phone and sign-ins. You lose access to your courses. This cannot be undone.",
+    deleteButton: "Delete my account",
+    deleteWarning: "Your account will be deleted for good and you will be signed out on every device. A paid enrolment is not cancelled by this: for refunds, contact the SS Europa team.",
+    deletePassword: "Type your password to confirm",
+    deleteConfirm: "Delete for good",
+    deleting: "Deleting…",
+    deleted: "Your account was deleted. Thank you for studying with SS Europa.",
   },
   notifications: {
     loading: 'Loading notifications…',
@@ -491,6 +503,10 @@ export const en = {
     suggestTranslate1: 'I would like to make an appointment with the doctor.',
     suggestTranslate2: 'Where is the post office?',
     suggestTranslate3: 'I work in a restaurant.',
+  },
+  legal: {
+    privacy: "Privacy Policy",
+    terms: "Terms and Conditions",
   },
 };
 

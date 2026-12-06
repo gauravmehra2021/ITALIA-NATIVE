@@ -15,3 +15,10 @@ export const WEBSITE_URL = 'https://student.sseuropa.com';
 
 /** Shown on the profile screen. Keep in step with versionName in android/app/build.gradle. */
 export const APP_VERSION = '1.0.0';
+
+/** Legal pages on the public website (also the URLs given to Google Play / the App Store). */
+export const LEGAL_LINKS = {
+  privacy: 'https://sseuropa.com/privacy-policy',
+  terms: 'https://sseuropa.com/terms',
+  deleteAccount: 'https://sseuropa.com/delete-account',
+};

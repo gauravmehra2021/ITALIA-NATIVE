@@ -18,12 +18,16 @@ type AuthContextValue = {
   user: User | null;
   /** Set when the server ended the session (shown on the sign-in screen). */
   sessionEnded: boolean;
+  /** Set right after the student deleted their own account (shown on the sign-in screen). */
+  accountDeleted: boolean;
   login: (email: string, password: string) => Promise<SignInResult>;
   register: (payload: { email: string; password: string; firstName: string; lastName: string; preferredLanguage: string; phoneNumber: string }) => Promise<SignInResult>;
   verifyOtp: (userId: string, code: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateUser: (patch: Partial<User>) => void;
   logout: () => Promise<void>;
+  /** Deletes the account for good (password needed); the phone is signed out afterwards. */
+  deleteAccount: (password: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -33,6 +37,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   const [bootError, setBootError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
+  const [accountDeleted, setAccountDeleted] = useState(false);
 
   // Open with the saved account straight away (works offline), then refresh it from the server.
   useEffect(() => {
@@ -74,6 +79,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     if (!res.accessToken || !res.refreshToken || !res.user) throw new ApiError('The server returned an invalid sign-in.', 500);
     await saveSession({ accessToken: res.accessToken, refreshToken: res.refreshToken, user: res.user });
     setSessionEnded(false);
+    setAccountDeleted(false);
     setUser(res.user);
     return { kind: 'signedIn', mustChangePassword: !!res.user.mustChangePassword };
   }, []);
@@ -124,9 +130,20 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     setUser(null);
   }, []);
 
+  const deleteAccount = useCallback(async (password: string) => {
+    await authApi.deleteAccount(password); // throws on a wrong password: nothing changes then
+    // The server already removed this phone's notification token and ended every session.
+    stopSpeaking();
+    await clearSession();
+    clearContentTranslations();
+    setSessionEnded(false);
+    setAccountDeleted(true);
+    setUser(null);
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => ({
-    booting, bootError, user, sessionEnded, login, register, verifyOtp, changePassword, updateUser, logout,
-  }), [booting, bootError, user, sessionEnded, login, register, verifyOtp, changePassword, updateUser, logout]);
+    booting, bootError, user, sessionEnded, accountDeleted, login, register, verifyOtp, changePassword, updateUser, logout, deleteAccount,
+  }), [booting, bootError, user, sessionEnded, accountDeleted, login, register, verifyOtp, changePassword, updateUser, logout, deleteAccount]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

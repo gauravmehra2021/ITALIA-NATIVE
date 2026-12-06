@@ -41,6 +41,8 @@ export const authApi = {
   resetPassword: (payload: { challengeId: string; code: string; newPassword: string }) =>
     request<unknown>('/api/auth/reset-password', { method: 'POST', auth: false, body: payload }),
   me: () => get<User>('/api/auth/me'),
+  /** Deletes the student's own account for good (after the password check) and signs it out everywhere. */
+  deleteAccount: (password: string) => post<unknown>('/api/account/delete', { password }),
   changePassword: (currentPassword: string, newPassword: string) =>
     post<User>('/api/auth/change-password', { currentPassword, newPassword }),
   /** The student's own details (used for the mobile number; the name stays as it is). */

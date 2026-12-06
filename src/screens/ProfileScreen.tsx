@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
-import { Lock, LogOut } from 'lucide-react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { FileText, Lock, LogOut, Trash2 } from 'lucide-react-native';
 import { authApi } from '../api/services';
 import { useAuth } from '../auth/AuthContext';
 import { Screen } from '../components/Screen';
 import { Button, Card, H1, H2, Muted, Notice } from '../components/ui';
 import { LanguageChips, PasswordField, PhoneField } from '../components/forms';
-import { APP_VERSION } from '../config/api';
+import { APP_VERSION, LEGAL_LINKS } from '../config/api';
 import { useI18n } from '../i18n';
 import { colors, font } from '../theme/colors';
 
@@ -57,6 +57,8 @@ export function ProfileScreen() {
       </Card>
 
       <ChangePasswordCard />
+
+      <PrivacyAccountCard />
 
       <Button tone="outline" title={t('nav.signOut')} icon={<LogOut size={18} color={colors.red600} />} loading={signingOut} onPress={confirmSignOut} />
       <Muted style={styles.version}>SS Europa · {t('app.version', { v: APP_VERSION })}</Muted>
@@ -127,6 +129,75 @@ function PhoneRow() {
         </View>
       )}
     </View>
+  );
+}
+
+/** Privacy policy / terms links, and deleting the account for good (password needed). */
+function PrivacyAccountCard() {
+  const { t } = useI18n();
+  const { deleteAccount } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function confirmDelete() {
+    if (busy || !password) return;
+    Alert.alert(t('profile.deleteTitle'), t('profile.deleteWarning'), [
+      { text: t('app.cancel'), style: 'cancel' },
+      {
+        text: t('profile.deleteConfirm'),
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await deleteAccount(password); // signs the phone out: the sign-in screen says the account was deleted
+          } catch (e) {
+            setError(e instanceof Error ? e.message : t('login.error'));
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  }
+
+  return (
+    <Card style={styles.card}>
+      <View style={styles.titleRow}>
+        <FileText size={18} color={colors.ink} />
+        <H2>{t('profile.privacyTitle')}</H2>
+      </View>
+      <View style={styles.links}>
+        <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void Linking.openURL(LEGAL_LINKS.privacy)}>
+          <Text style={styles.link}>{t('legal.privacy')}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void Linking.openURL(LEGAL_LINKS.terms)}>
+          <Text style={styles.link}>{t('legal.terms')}</Text>
+        </Pressable>
+      </View>
+      <View style={styles.divider} />
+      <Text style={styles.danger}>{t('profile.deleteTitle')}</Text>
+      <Muted>{t('profile.deleteHint')}</Muted>
+      {!open ? (
+        <Button tone="outline" title={t('profile.deleteButton')} icon={<Trash2 size={18} color={colors.red600} />} onPress={() => setOpen(true)} />
+      ) : (
+        <View style={styles.gap}>
+          <Notice tone="error" message={t('profile.deleteWarning')} />
+          {error ? <Notice tone="error" message={error} /> : null}
+          <PasswordField label={t('profile.deletePassword')} value={password} onChangeText={setPassword} autoComplete="current-password" textContentType="password"
+            returnKeyType="done" onSubmitEditing={confirmDelete} />
+          <View style={styles.buttons}>
+            <Button size="sm" tone="danger" title={busy ? t('profile.deleting') : t('profile.deleteConfirm')} loading={busy} disabled={!password} onPress={confirmDelete} />
+            <Button size="sm" tone="light" title={t('profile.cancel')} disabled={busy} onPress={() => {
+              setOpen(false);
+              setPassword('');
+              setError(null);
+            }} />
+          </View>
+        </View>
+      )}
+    </Card>
   );
 }
 
@@ -204,4 +275,7 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: 'row', gap: 8 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   version: { textAlign: 'center' },
+  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
+  link: { color: colors.blue600, fontSize: font.md, fontWeight: '700' },
+  danger: { color: colors.red600, fontSize: font.md, fontWeight: '800' },
 });

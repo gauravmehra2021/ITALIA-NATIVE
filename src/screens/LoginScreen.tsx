@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { authApi } from '../api/services';
+import { LEGAL_LINKS } from '../config/api';
 import { BrandMark } from '../components/BrandMark';
 import { Button, Notice } from '../components/ui';
 import { Field, LanguageChips, PasswordField, PhoneField } from '../components/forms';
@@ -18,7 +19,7 @@ const SUBTITLE: Record<Mode, string> = { login: 'login.subLogin', register: 'log
 
 /** Sign in / create account / reset password — the same flow as the website's login page. */
 export function LoginScreen() {
-  const { login, register, verifyOtp, sessionEnded } = useAuth();
+  const { login, register, verifyOtp, sessionEnded, accountDeleted } = useAuth();
   const { t, lang } = useI18n();
   const keyboardScroll = useKeyboardScroll();
   const [mode, setMode] = useState<Mode>('login');
@@ -33,7 +34,7 @@ export function LoginScreen() {
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(sessionEnded ? t('app.sessionEnded') : null);
+  const [info, setInfo] = useState<string | null>(accountDeleted ? t('profile.deleted') : sessionEnded ? t('app.sessionEnded') : null);
 
   function go(next: Mode) {
     setMode(next);
@@ -182,6 +183,13 @@ export function LoginScreen() {
                 <Button title={busy ? t('login.creating') : t('login.createAccount')} tone="success" size="lg" loading={busy}
                   disabled={!firstName.trim() || !lastName.trim() || !emailOk || !phone || password.length < 8} onPress={onRegister} />
                 <Text style={styles.note}>{t('login.sameAccount')}</Text>
+                <Text style={styles.note}>
+                  {t('login.agreePrefix')}{' '}
+                  <Text style={styles.noteLink} accessibilityRole="link" onPress={() => void Linking.openURL(LEGAL_LINKS.terms)}>{t('legal.terms')}</Text>{' '}
+                  {t('login.agreeAnd')}{' '}
+                  <Text style={styles.noteLink} accessibilityRole="link" onPress={() => void Linking.openURL(LEGAL_LINKS.privacy)}>{t('legal.privacy')}</Text>
+                  {t('login.agreeSuffix')}
+                </Text>
               </View>
             )}
 
@@ -244,6 +252,7 @@ const styles = StyleSheet.create({
   linkWrap: { alignSelf: 'flex-end' },
   link: { color: colors.blue600, fontWeight: '700', fontSize: font.sm },
   note: { color: colors.muted, fontSize: font.xs, textAlign: 'center', lineHeight: 18 },
+  noteLink: { color: colors.blue600, fontWeight: '700', textDecorationLine: 'underline' },
   code: { fontSize: 24, letterSpacing: 8, textAlign: 'center', fontWeight: '800' },
   lang: { backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: radius.md, padding: 12 },
   foot: { color: 'rgba(255,255,255,0.55)', fontSize: font.xs, textAlign: 'center' },
